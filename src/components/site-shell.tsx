@@ -21,8 +21,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
       <header className="site-header">
         <div className="header-inner">
           <Link to="/" className="brand-lockup" aria-label="ONZE CI, accueil">
-            <span className="brand-word">ONZE<span>CI</span></span>
-            <span className="brand-caption">Le football autrement.</span>
+            <span className="brand-lockup-image"><img src="/onze-ci-logo-reference.png" alt="Éléphant ONZE CI" /></span>
           </Link>
           <nav className="desktop-nav" aria-label="Navigation principale">
             {sections.map(({ to, label }) => (
@@ -46,7 +45,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
       <main className="site-main">{children}</main>
 
       <footer className="site-footer">
-        <p className="brand-word footer-brand">ONZE<span>CI</span></p>
+        <p className="footer-brand"><img src="/onze-ci-logo-reference.png" alt="Éléphant ONZE CI" /></p>
         <p>Plateforme indépendante consacrée au football ivoirien.</p>
         <p className="footer-note">ONZE CI n&apos;est pas un organisme officiel ni un partenaire de la FIF.</p>
       </footer>
