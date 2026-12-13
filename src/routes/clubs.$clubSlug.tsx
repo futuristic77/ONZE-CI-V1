@@ -2,7 +2,10 @@ import { createFileRoute } from '@tanstack/react-router'
 import { SectionPage } from '@/components/section-page'
 
 export const Route = createFileRoute('/clubs/$clubSlug')({
-  head: () => ({ meta: [{ title: 'Fiche club — ONZE CI' }] }),
+  head: () => ({
+    meta: [{ title: 'Fiche club — ONZE CI' }],
+    links: [{ rel: 'preload', as: 'image', href: '/onze-match-hero.webp', fetchPriority: 'high' }],
+  }),
   component: ClubSlugPage,
 })
 

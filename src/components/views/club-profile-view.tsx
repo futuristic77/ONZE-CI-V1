@@ -1,36 +1,56 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, ArrowRight, Building2, Calendar, Shield, Trophy, Tv, UserCheck } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ClubCrestBadge,
-  IvorianFlag,
   MiniBars,
   MiniRingProgress,
   MiniSparkline,
 } from '@/components/onze-visuals'
 import { OnzePlayerCard } from '@/components/player-card'
-import { CLUBS, FIXTURES, NEWS_ITEMS, PLAYERS, getClubBySlug } from '@/lib/onze-data'
+import { ClubSquadList } from '@/components/club-squad-list'
+import { CLUBS, FIXTURES, NEWS_ITEMS, PLAYERS, getClubBySlug, getPlayerThumbnailUrl } from '@/lib/onze-data'
 
 type ClubTab = 'overview' | 'squad' | 'stats' | 'matches' | 'history' | 'cards'
 
 export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
   const club = getClubBySlug(clubSlug)
   const [activeTab, setActiveTab] = useState<ClubTab>('overview')
-  const [posFilter, setPosFilter] = useState<'Tous' | 'Gardiens' | 'Défenseurs' | 'Milieux' | 'Attaquants'>('Tous')
   const [matchFilter, setMatchFilter] = useState<'all' | 'upcoming' | 'finished'>('all')
 
-  const squadPlayers = PLAYERS.filter((p) => (posFilter === 'Tous' ? true : p.positionGroup === posFilter))
-  const featuredPlayer = PLAYERS[0]
-  const miniSquad = squadPlayers.slice(1, 7)
+  const clubPlayers = PLAYERS.filter((player) => player.clubSlug === club.slug)
+  const featuredPlayer = clubPlayers[0]
+  const clubFixtures = FIXTURES.filter((match) => match.homeSlug === club.slug || match.awaySlug === club.slug)
+  const clubNews = NEWS_ITEMS.filter((item) => !item.clubSlug || item.clubSlug === club.slug).slice(0, 3)
 
-  const clubMatches = FIXTURES.filter((m) => {
-    if (matchFilter === 'upcoming') return m.status === 'scheduled'
-    if (matchFilter === 'finished') return m.status === 'finished' || m.status === 'live'
+  const clubMatches = clubFixtures.filter((match) => {
+    if (matchFilter === 'upcoming') return match.status === 'scheduled'
+    if (matchFilter === 'finished') return match.status === 'finished' || match.status === 'live'
     return true
   })
 
-  const nextMatch = FIXTURES.find((m) => m.id === 'demo-san-pedro-j16') ?? FIXTURES[1]
-  const nextAwayClub = getClubBySlug(nextMatch.awaySlug)
+  const nextMatch = clubFixtures.find((match) => match.status === 'scheduled')
+  const opponentSlug = nextMatch
+    ? nextMatch.homeSlug === club.slug ? nextMatch.awaySlug : nextMatch.homeSlug
+    : null
+  const nextOpponentClub = opponentSlug ? getClubBySlug(opponentSlug) : null
+  const pendingTabScroll = useRef<ClubTab | null>(null)
+
+  const selectClubTab = (tab: ClubTab) => {
+    if (tab === activeTab) {
+      document.getElementById(`club-section-${tab}`)?.scrollIntoView({ behavior: 'auto', block: 'start' })
+      return
+    }
+    pendingTabScroll.current = tab
+    setActiveTab(tab)
+  }
+
+  useEffect(() => {
+    const tab = pendingTabScroll.current
+    if (!tab || tab !== activeTab) return
+    pendingTabScroll.current = null
+    document.getElementById(`club-section-${tab}`)?.scrollIntoView({ behavior: 'auto', block: 'start' })
+  }, [activeTab])
 
   const rankLabel = club.rank === 1 ? '1er' : `${club.rank}e`
 
@@ -63,7 +83,7 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
       </div>
 
       {/* REF-01 & REF-06 CLUB HERO WITH FROSTED LIQUID GLASS CARD */}
-      <section className="club-hero-desktop" aria-labelledby="club-title">
+      <section id="club-section-overview" className="club-hero-desktop club-tab-target" aria-labelledby="club-title">
         <div className="club-hero-glass-panel liquid-glass">
           <ClubCrestBadge club={club} size={74} />
           <div className="club-hero-info">
@@ -108,7 +128,8 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
             key={key}
             type="button"
             className={`profile-subnav-tab${activeTab === key ? ' is-active' : ''}`}
-            onClick={() => setActiveTab(key)}
+            aria-current={activeTab === key ? 'location' : undefined}
+            onClick={() => selectClubTab(key)}
           >
             {label}
           </button>
@@ -153,65 +174,21 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
         </div>
       </section>
 
-      {/* TAB: FULL SQUAD (REF-05) */}
       {activeTab === 'squad' && (
-        <section className="section-card">
-          <div className="section-header-row" style={{ flexWrap: 'wrap' }}>
+        <section id="club-section-squad" className="section-card club-squad-panel club-tab-target" aria-labelledby="squad-heading">
+          <div className="section-header-row">
             <div>
-              <span className="section-kicker">EFFECTIF 2026–2027</span>
-              <h2 className="section-title">EFFECTIF COMPLET ({PLAYERS.length} JOUEURS CLÉS)</h2>
-            </div>
-            <div className="segmented-tabs">
-              {(['Tous', 'Gardiens', 'Défenseurs', 'Milieux', 'Attaquants'] as const).map((pos) => (
-                <button
-                  key={pos}
-                  type="button"
-                  className={`segmented-tab${posFilter === pos ? ' is-active' : ''}`}
-                  onClick={() => setPosFilter(pos)}
-                >
-                  {pos}
-                </button>
-              ))}
+              <span className="section-kicker">EFFECTIF 2026–2027 · {club.name.toUpperCase()}</span>
+              <h2 id="squad-heading" className="section-title">EFFECTIF ({clubPlayers.length})</h2>
             </div>
           </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 10 }}>
-            {squadPlayers.map((p) => (
-              <Link
-                key={p.id}
-                to="/joueurs/$playerSlug"
-                params={{ playerSlug: p.slug }}
-                className="editorial-mini-card"
-                style={{ gridTemplateColumns: '48px minmax(0, 1fr) auto' }}
-              >
-                <div className="squad-mini-avatar" style={{ margin: 0, width: 48, height: 48 }}>
-                  {p.portraitUrl ? (
-                    <img src={p.portraitUrl} alt={p.name} referrerPolicy="no-referrer" />
-                  ) : (
-                    <span>
-                      {p.firstName[0]}
-                      {p.lastName[0]}
-                    </span>
-                  )}
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <h4 style={{ margin: 0 }}>
-                    N°{p.shirtNumber} · {p.name}
-                  </h4>
-                  <p style={{ margin: '2px 0 0' }}>{p.positionLabel}</p>
-                </div>
-                <strong className="tabular-nums" style={{ fontSize: 16, fontFamily: 'Sora, sans-serif', color: '#00A651' }}>
-                  {p.rating}
-                </strong>
-              </Link>
-            ))}
-          </div>
+          <ClubSquadList players={clubPlayers} />
         </section>
       )}
 
       {/* TAB: CARDS ONLY */}
       {activeTab === 'cards' && (
-        <section className="section-card">
+        <section id="club-section-cards" className="section-card club-tab-target">
           <div className="section-header-row">
             <div>
               <span className="section-kicker">COLLECTIONS ONZE CI</span>
@@ -221,28 +198,32 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
               Studio 5 Familles <ArrowRight size={14} />
             </Link>
           </div>
-          <div className="cards-5-carousel w-full max-w-full min-w-0">
-            {featuredPlayer.cards.map((c) => (
-              <Link
-                key={c.family}
-                to="/joueurs/$playerSlug"
-                params={{ playerSlug: featuredPlayer.slug }}
-                className="block w-full max-w-full min-w-0 box-border"
-              >
-                <OnzePlayerCard
-                  family={c.family}
-                  rating={c.rating}
-                  position={c.position}
-                  playerName={featuredPlayer.name}
-                  imageUrl={c.imageUrl}
-                  club={club}
-                  shirtNumber={featuredPlayer.shirtNumber}
-                  stats={featuredPlayer.radar}
-                  paletteMode="club"
-                />
-              </Link>
-            ))}
-          </div>
+          {featuredPlayer ? (
+            <div className="cards-5-carousel w-full max-w-full min-w-0">
+              {featuredPlayer.cards.map((c) => (
+                <Link
+                  key={c.family}
+                  to="/joueurs/$playerSlug"
+                  params={{ playerSlug: featuredPlayer.slug }}
+                  className="block w-full max-w-full min-w-0 box-border"
+                >
+                  <OnzePlayerCard
+                    family={c.family}
+                    rating={c.rating}
+                    position={c.position}
+                    playerName={featuredPlayer.name}
+                    imageUrl={c.imageUrl}
+                    club={club}
+                    shirtNumber={featuredPlayer.shirtNumber}
+                    stats={featuredPlayer.radar}
+                    paletteMode="club"
+                  />
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <p className="club-squad-empty">Aucun joueur disponible pour ce club.</p>
+          )}
         </section>
       )}
 
@@ -254,64 +235,12 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
             <section className="section-card">
               <div className="section-header-row" style={{ flexWrap: 'wrap' }}>
                 <h2 className="section-title">EFFECTIF</h2>
-                <button type="button" className="section-more-link" style={{ border: 0, background: 'transparent', cursor: 'pointer' }} onClick={() => setActiveTab('squad')}>
+                <button type="button" className="section-more-link" style={{ border: 0, background: 'transparent', cursor: 'pointer' }} onClick={() => selectClubTab('squad')}>
                   Tout voir <ArrowRight size={13} />
                 </button>
               </div>
 
-              <div className="segmented-tabs" style={{ width: '100%', overflowX: 'auto' }}>
-                {(['Tous', 'Gardiens', 'Défenseurs', 'Milieux', 'Attaquants'] as const).map((pos) => (
-                  <button
-                    key={pos}
-                    type="button"
-                    className={`segmented-tab${posFilter === pos ? ' is-active' : ''}`}
-                    style={{ padding: '0 10px', fontSize: 11 }}
-                    onClick={() => setPosFilter(pos)}
-                  >
-                    {pos}
-                  </button>
-                ))}
-              </div>
-
-              <div className="squad-layout">
-                <Link to="/joueurs/$playerSlug" params={{ playerSlug: featuredPlayer.slug }} className="squad-featured-player">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                    <span style={{ fontSize: 18, fontWeight: 800, color: '#00A651', fontFamily: 'Sora, sans-serif' }}>
-                      {featuredPlayer.rating}
-                    </span>
-                    <IvorianFlag width={16} height={11} />
-                  </div>
-                  <img src={featuredPlayer.portraitUrl ?? ''} alt={featuredPlayer.name} referrerPolicy="no-referrer" />
-                  <div style={{ marginTop: 8 }}>
-                    <strong style={{ display: 'block', fontSize: 12, textTransform: 'uppercase' }}>{featuredPlayer.name}</strong>
-                    <span style={{ fontSize: 10.5, color: '#5C645E' }}>
-                      {featuredPlayer.positionCode} · N°{featuredPlayer.shirtNumber}
-                    </span>
-                  </div>
-                </Link>
-
-                <div className="squad-mini-grid">
-                  {miniSquad.slice(0, 4).map((p) => (
-                    <Link key={p.id} to="/joueurs/$playerSlug" params={{ playerSlug: p.slug }} className="squad-mini-tile">
-                      <div className="squad-mini-tile-top">
-                        <span>{p.positionCode}</span>
-                        <span className="rating-pill-green tabular-nums">{p.rating}</span>
-                      </div>
-                      <div className="squad-mini-avatar">
-                        {p.portraitUrl ? (
-                          <img src={p.portraitUrl} alt={p.name} referrerPolicy="no-referrer" />
-                        ) : (
-                          <span>
-                            {p.firstName[0]}
-                            {p.lastName[0]}
-                          </span>
-                        )}
-                      </div>
-                      <strong>{p.name}</strong>
-                    </Link>
-                  ))}
-                </div>
-              </div>
+              <ClubSquadList players={clubPlayers} compact />
             </section>
 
             <section className="section-card">
@@ -321,39 +250,53 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
                   5 familles <ArrowRight size={13} />
                 </Link>
               </div>
-              <div className="club-distinguished-grid grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-2.5 w-full max-w-full min-w-0">
-                {(['base', 'potm', 'revelation'] as const).map((fam) => {
-                  const cardData = featuredPlayer.cards.find((c) => c.family === fam) ?? featuredPlayer.cards[0]
-                  return (
-                    <Link
-                      key={fam}
-                      to="/joueurs/$playerSlug"
-                      params={{ playerSlug: featuredPlayer.slug }}
-                      className="block w-full max-w-full min-w-0 box-border"
-                    >
-                      <OnzePlayerCard
-                        family={fam}
-                        rating={cardData.rating}
-                        position={cardData.position}
-                        playerName={featuredPlayer.name}
-                        imageUrl={cardData.imageUrl}
-                        club={club}
-                        shirtNumber={featuredPlayer.shirtNumber}
-                        stats={featuredPlayer.radar}
-                      />
-                    </Link>
-                  )
-                })}
-              </div>
+              {featuredPlayer ? (
+                <div className="club-distinguished-list">
+                  <Link
+                    to="/joueurs/$playerSlug"
+                    params={{ playerSlug: featuredPlayer.slug }}
+                    className="editorial-mini-card club-distinguished-player"
+                  >
+                    <div className="squad-mini-avatar" aria-hidden="true">
+                      {getPlayerThumbnailUrl(featuredPlayer.portraitUrl) ? (
+                        <img
+                          src={getPlayerThumbnailUrl(featuredPlayer.portraitUrl) ?? ''}
+                          alt=""
+                          width={40}
+                          height={40}
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      ) : (
+                        `${featuredPlayer.firstName[0]}${featuredPlayer.lastName[0]}`
+                      )}
+                    </div>
+                    <div className="club-distinguished-identity">
+                      <strong>{featuredPlayer.name}</strong>
+                      <span>{featuredPlayer.positionLabel} · Note {featuredPlayer.rating}</span>
+                    </div>
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </Link>
+                  <div className="club-distinguished-badges" aria-label="Cartes du joueur">
+                    {featuredPlayer.cards.map((card) => (
+                      <span key={card.family} className="club-distinguished-badge">
+                        {card.label} <strong>{card.rating}</strong>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="club-squad-empty">Aucun joueur disponible pour ce club.</p>
+              )}
             </section>
           </div>
 
           {/* COLUMN 2: STATISTIQUES DE LA SAISON + ACTUALITÉS */}
           <div className="club-col-stack">
-            <section className="section-card">
-              <div className="section-header-row">
-                <div>
-                  <span className="section-kicker">LIGUE 1 IVOIRIENNE 2026/2027</span>
+              <section id="club-section-stats" className="section-card club-tab-target">
+                <div className="section-header-row">
+                  <div>
+                    <span className="section-kicker">LIGUE 1 IVOIRIENNE 2026/2027</span>
                   <h2 className="section-title">STATISTIQUES DE LA SAISON</h2>
                 </div>
               </div>
@@ -433,27 +376,27 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
                 <h2 className="section-title">ACTUALITÉS DU CLUB</h2>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {NEWS_ITEMS.map((item) => (
-                  <Link key={item.id} to="/matchs" className="editorial-mini-card" style={{ gridTemplateColumns: '68px minmax(0, 1fr)' }}>
+                {clubNews.length > 0 ? clubNews.map((item) => (
+                  <article key={item.id} className="editorial-mini-card" style={{ gridTemplateColumns: '68px minmax(0, 1fr)' }}>
                     <div className="editorial-mini-thumb" style={{ width: 68, height: 54 }}>
-                      <img src={item.imageUrl} alt={item.title} loading="lazy" />
+                      <img src={item.imageUrl} alt="" width={68} height={54} loading="lazy" decoding="async" />
                     </div>
                     <div>
                       <h4>{item.title}</h4>
                       <p>{item.publishedAgo}</p>
                     </div>
-                  </Link>
-                ))}
+                  </article>
+                )) : <p className="club-squad-empty">Aucune actualité pour ce club.</p>}
               </div>
             </section>
           </div>
 
           {/* COLUMN 3: MATCHS + HISTOIRE & PALMARÈS */}
           <div className="club-col-stack">
-            <section className="section-card">
+            <section id="club-section-matches" className="section-card club-tab-target">
               <div className="section-header-row" style={{ flexWrap: 'wrap' }}>
                 <h2 className="section-title">MATCHS</h2>
-                <div className="segmented-tabs">
+                <div className="segmented-tabs" role="group" aria-label="Filtrer les matchs du club">
                   {(
                     [
                       ['all', 'Tous'],
@@ -465,6 +408,7 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
                       key={k}
                       type="button"
                       className={`segmented-tab${matchFilter === k ? ' is-active' : ''}`}
+                      aria-pressed={matchFilter === k}
                       style={{ padding: '0 9px', minHeight: 26, fontSize: 10.5 }}
                       onClick={() => setMatchFilter(k)}
                     >
@@ -475,39 +419,44 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
               </div>
 
               {/* Next Match Highlight Box (REF-01 & REF-06) */}
-              <Link
-                to="/matchs/$matchId"
-                params={{ matchId: nextMatch.id }}
-                className="liquid-glass"
-                style={{ display: 'block', padding: '12px 14px', borderRadius: 12, marginBottom: 12 }}
-              >
-                <span className="section-kicker" style={{ fontSize: 9.5 }}>
-                  PROCHAIN MATCH · J16
-                </span>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 6 }}>
-                  <strong style={{ fontSize: 13 }}>
-                    {club.name.toUpperCase()} vs {nextAwayClub.shortName}
-                  </strong>
-                  <ClubCrestBadge club={nextAwayClub} size={26} />
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, fontSize: 11, color: '#5C645E' }}>
-                  <span>{nextMatch.dateLabel}</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 800, color: '#141715' }}>
-                    <Tv size={12} /> ONZE TV
+              {nextMatch && nextOpponentClub ? (
+                <Link
+                  to="/matchs/$matchId"
+                  params={{ matchId: nextMatch.id }}
+                  className="liquid-glass"
+                  style={{ display: 'block', padding: '12px 14px', borderRadius: 12, marginBottom: 12 }}
+                >
+                  <span className="section-kicker" style={{ fontSize: 9.5 }}>
+                    PROCHAIN MATCH · J{nextMatch.matchday}
                   </span>
-                </div>
-              </Link>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 6 }}>
+                    <strong style={{ fontSize: 13 }}>
+                      {nextMatch.homeShort} vs {nextMatch.awayShort}
+                    </strong>
+                    <ClubCrestBadge club={nextOpponentClub} size={26} />
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, fontSize: 11, color: '#5C645E' }}>
+                    <span>{nextMatch.dateLabel}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 800, color: '#141715' }}>
+                      <Tv size={12} /> ONZE TV
+                    </span>
+                  </div>
+                </Link>
+              ) : (
+                <p className="club-squad-empty">Aucun prochain match programmé.</p>
+              )}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {clubMatches.slice(0, 3).map((m, idx) => (
+                {clubMatches.length > 0 ? clubMatches.slice(0, 3).map((m, idx) => (
                   <Link
                     key={m.id}
                     to="/matchs/$matchId"
                     params={{ matchId: m.id }}
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: '32px 1fr auto 1fr 22px',
+                      gridTemplateColumns: '32px minmax(0, 1fr) auto minmax(0, 1fr) 22px',
                       alignItems: 'center',
+                      minWidth: 0,
                       gap: 6,
                       padding: '8px 4px',
                       borderTop: idx > 0 ? '1px solid rgba(20,23,21,0.07)' : undefined,
@@ -524,11 +473,11 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
                       {m.status === 'finished' || m.status === 'live' ? 'V' : 'N'}
                     </span>
                   </Link>
-                ))}
+                )) : <p className="club-squad-empty">Aucun match dans cette sélection.</p>}
               </div>
             </section>
 
-            <section className="section-card">
+            <section id="club-section-history" className="section-card club-tab-target">
               <div className="section-header-row">
                 <h2 className="section-title">HISTOIRE &amp; PALMARÈS</h2>
               </div>

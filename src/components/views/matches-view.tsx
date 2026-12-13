@@ -31,9 +31,11 @@ function StatusBadge({ status, label }: { status: MatchUiStatus; label: string }
         ? 'upcoming'
         : status === 'finished'
           ? 'finished'
-          : status === 'postponed'
-            ? 'postponed'
-            : 'suspended'
+      : status === 'postponed'
+        ? 'postponed'
+        : status === 'cancelled'
+          ? 'finished'
+          : 'suspended'
 
   const dotColor =
     status === 'live' || status === 'scheduled'
@@ -71,8 +73,10 @@ export function MatchGlassCard({
         ? 'À venir'
         : match.status === 'finished'
           ? 'Terminé'
-          : match.status === 'postponed'
-            ? 'Reporté'
+        : match.status === 'postponed'
+          ? 'Reporté'
+          : match.status === 'cancelled'
+            ? 'Annulé'
             : 'Suspendu'
 
   return (
@@ -156,7 +160,7 @@ export function MatchGlassCard({
             className={`match-glass-minute${
               match.status === 'postponed'
                 ? ' is-postponed'
-                : match.status === 'suspended' || match.status === 'finished'
+                : match.status === 'suspended' || match.status === 'finished' || match.status === 'cancelled'
                   ? ' is-neutral'
                   : ''
             }`}
@@ -381,7 +385,7 @@ export function MatchesView() {
             <h2 className="section-title">TOUTES LES RENCONTRES</h2>
           </div>
 
-          <div className="segmented-tabs" role="tablist" aria-label="Filtrer par statut">
+          <div className="segmented-tabs match-status-filters" role="group" aria-label="Filtrer par statut">
             {(
               [
                 ['all', 'Tous'],
@@ -394,8 +398,7 @@ export function MatchesView() {
               <button
                 key={key}
                 type="button"
-                role="tab"
-                aria-selected={filterStatus === key}
+                aria-pressed={filterStatus === key}
                 className={`segmented-tab${filterStatus === key ? ' is-active' : ''}`}
                 onClick={() => setFilterStatus(key)}
               >

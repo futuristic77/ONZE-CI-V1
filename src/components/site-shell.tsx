@@ -13,7 +13,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { OnzeLogoLockup } from '@/components/onze-visuals'
 import { OfflineIndicator, PWAInstallButton } from '@/components/pwa-controls'
 
@@ -47,6 +47,15 @@ export function SiteShell({ children }: { children: ReactNode }) {
     navigate({ to: '/recherche', search: { q: searchValue.trim() } })
   }
 
+  useEffect(() => {
+    if (!drawerOpen) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDrawerOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [drawerOpen])
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className={`site-header${isMatchDetail ? ' is-match-detail' : ''}`}>
@@ -66,6 +75,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
                 className="mobile-menu-trigger"
                 aria-label={drawerOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
                 aria-expanded={drawerOpen}
+                aria-controls="mobile-primary-menu"
                 onClick={() => setDrawerOpen((prev) => !prev)}
               >
                 {drawerOpen ? <X size={21} /> : <Menu size={21} />}
@@ -112,13 +122,6 @@ export function SiteShell({ children }: { children: ReactNode }) {
 
             {!isMatchDetail && <PWAInstallButton compact />}
 
-            {!isMatchDetail && (
-              <Link to="/matchs/$matchId" params={{ matchId: 'asec-afad-j12' }} className="live-nav-pill" title="Match en direct">
-                <span className="dot" aria-hidden="true" />
-                <span>EN DIRECT - 67e&apos;</span>
-              </Link>
-            )}
-
             {isMatchDetail && (
               <Link
                 to="/recherche"
@@ -145,9 +148,11 @@ export function SiteShell({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        <div className={`mobile-drawer${drawerOpen ? ' is-open' : ''}`}>
+        <div id="mobile-primary-menu" className={`mobile-drawer${drawerOpen ? ' is-open' : ''}`}>
           <form onSubmit={handleSearch} role="search" className="header-search" style={{ display: 'flex', width: '100%', marginBottom: 12 }}>
+            <label className="sr-only" htmlFor="onze-mobile-search">Rechercher un joueur ou un club</label>
             <input
+              id="onze-mobile-search"
               type="search"
               value={searchValue}
               onChange={(e) => setSearchValue(e.target.value)}
