@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const API_BASE = "https://v3.football.api-sports.io";
 const PROVIDER = "api-football";
@@ -11,7 +11,161 @@ const MAX_API_REQUESTS = 45;
 const MAX_PAGES_PER_RESOURCE = 30;
 const UPSERT_BATCH_SIZE = 100;
 
-type Json = Record<string, unknown>;
+type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[];
+
+type JsonObject = { [key: string]: Json | undefined };
+type JsonColumn = Exclude<Json, null>;
+type EmptySchema = { [_ in never]: never };
+type DatabaseTable<Row, Required extends keyof Row> = {
+  Row: Row;
+  Insert: Partial<Row> & Pick<Row, Required>;
+  Update: Partial<Row>;
+  Relationships: [];
+  ComputedFields: never;
+};
+
+type Database = {
+  __InternalSupabase: { PostgrestVersion: "17.1" };
+  public: {
+    Tables: {
+      football_competitions: DatabaseTable<{
+        country: string;
+        coverage: JsonColumn;
+        created_at: string;
+        id: string;
+        is_current: boolean;
+        last_synced_at: string | null;
+        logo_url: string | null;
+        name: string;
+        provider: string;
+        provider_league_id: number;
+        season: number;
+        updated_at: string;
+      }, "country" | "name" | "provider_league_id" | "season">;
+      football_fixtures: DatabaseTable<{
+        away_team_api_id: number;
+        away_team_logo: string | null;
+        away_team_name: string;
+        created_at: string;
+        elapsed: number | null;
+        goals_away: number | null;
+        goals_home: number | null;
+        home_team_api_id: number;
+        home_team_logo: string | null;
+        home_team_name: string;
+        id: string;
+        kickoff_at: string | null;
+        last_synced_at: string | null;
+        provider: string;
+        provider_fixture_id: number;
+        provider_league_id: number;
+        round: string | null;
+        score: JsonColumn;
+        season: number;
+        status_long: string | null;
+        status_short: string | null;
+        timestamp_seconds: number | null;
+        timezone: string | null;
+        updated_at: string;
+        venue: JsonColumn;
+      }, "away_team_api_id" | "away_team_name" | "home_team_api_id" | "home_team_name" | "provider_fixture_id" | "provider_league_id" | "season">;
+      football_players: DatabaseTable<{
+        age: number | null;
+        birth_country: string | null;
+        birth_date: string | null;
+        birth_place: string | null;
+        created_at: string;
+        first_name: string | null;
+        height: string | null;
+        id: string;
+        injured: boolean | null;
+        last_name: string | null;
+        last_synced_at: string | null;
+        nationality: string | null;
+        photo_url: string | null;
+        player_name: string;
+        provider: string;
+        provider_league_id: number;
+        provider_player_id: number;
+        provider_team_id: number | null;
+        season: number;
+        statistics: JsonColumn;
+        updated_at: string;
+        weight: string | null;
+      }, "player_name" | "provider_league_id" | "provider_player_id" | "season">;
+      football_standings: DatabaseTable<{
+        created_at: string;
+        description: string | null;
+        draws: number;
+        form: string | null;
+        goals_against: number;
+        goals_diff: number;
+        goals_for: number;
+        group_name: string;
+        id: string;
+        last_synced_at: string | null;
+        losses: number;
+        played: number;
+        points: number;
+        provider: string;
+        provider_league_id: number;
+        rank: number;
+        season: number;
+        team_api_id: number;
+        team_logo: string | null;
+        team_name: string;
+        updated_at: string;
+        wins: number;
+      }, "provider_league_id" | "rank" | "season" | "team_api_id" | "team_name">;
+      football_sync_runs: DatabaseTable<{
+        competition_name: string | null;
+        coverage: JsonColumn;
+        finished_at: string | null;
+        fixtures_upserted: number;
+        id: string;
+        message: string | null;
+        players_upserted: number;
+        provider: string;
+        requests_made: number;
+        season: number | null;
+        standings_upserted: number;
+        started_at: string;
+        status: string;
+        teams_upserted: number;
+      }, "status">;
+      football_teams: DatabaseTable<{
+        code: string | null;
+        country: string | null;
+        created_at: string;
+        founded: number | null;
+        id: string;
+        last_synced_at: string | null;
+        logo_url: string | null;
+        name: string;
+        national: boolean;
+        provider: string;
+        provider_team_id: number;
+        updated_at: string;
+        venue: JsonColumn;
+      }, "name" | "provider_team_id">;
+    };
+    Views: EmptySchema;
+    Functions: EmptySchema;
+    Enums: EmptySchema;
+    CompositeTypes: EmptySchema;
+  };
+};
+
+type ApiFootballPayload = Omit<JsonObject, "response"> & {
+  response: Json[];
+  _httpStatus: number;
+};
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -33,16 +187,20 @@ function redactSecret(message: string, secret: string): string {
   return secret ? message.split(secret).join("[redacted]") : message;
 }
 
-function isObject(value: unknown): value is Json {
+function isObject(value: unknown): value is JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function asObject(value: unknown): Json {
+function asObject(value: unknown): JsonObject {
   return isObject(value) ? value : {};
 }
 
 function asNumber(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function asSafeInteger(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
 }
 
 function asNullableString(value: unknown): string | null {
@@ -114,7 +272,7 @@ function classifyProviderFailure(message: string): ProviderFailureKind {
     : "provider_error";
 }
 
-async function apiGet(path: string, apiKey: string): Promise<Json> {
+async function apiGet(path: string, apiKey: string): Promise<ApiFootballPayload> {
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
@@ -145,20 +303,20 @@ async function apiGet(path: string, apiKey: string): Promise<Json> {
     throw new ApiProviderError(response.status, "invalid_response", "API-Football response is missing its data array.", path);
   }
 
-  return { ...body, _httpStatus: response.status };
+  return { ...body, response: body.response, _httpStatus: response.status };
 }
 
 async function apiGetAllPages(
   path: string,
   apiKey: string,
   beforeRequest: () => void,
-): Promise<Json[]> {
+): Promise<JsonObject[]> {
   const endpoint = path.split("?", 1)[0];
   if (!PAGINATED_ENDPOINTS.has(endpoint)) {
     throw new Error(`Pagination is not supported for ${endpoint}.`);
   }
 
-  const rows: Json[] = [];
+  const rows: JsonObject[] = [];
   let totalPages = 1;
 
   for (let page = 1; page <= totalPages; page += 1) {
@@ -189,9 +347,9 @@ async function apiGetAllPages(
   return rows;
 }
 
-function withoutRows<T extends { rows: Json[] }>(report: T) {
-  const availability = { ...report };
-  delete availability.rows;
+function withoutRows<T extends { rows: JsonObject[] }>(report: T): Omit<T, "rows"> {
+  const { rows, ...availability } = report;
+  void rows;
   return availability;
 }
 
@@ -223,7 +381,7 @@ async function probePagedEndpoint(
       records: 0,
       declaredCoverage: coverageStatus(coverage),
       error: providerError?.message ?? "Échec réseau ou limite de requêtes API-Football.",
-      rows: [] as Json[],
+      rows: [] as JsonObject[],
     };
   }
 }
@@ -273,9 +431,9 @@ Deno.serve(async (request) => {
     return dryRunFailure("Secret serveur API_FOOTBALL_KEY manquant ou vide.", "configuration du serveur", 503);
   }
 
-  let supabase: ReturnType<typeof createClient>;
+  let supabase: SupabaseClient<Database>;
   try {
-    supabase = createClient(
+    supabase = createClient<Database>(
       requiredEnv("SUPABASE_URL"),
       requiredEnv("SUPABASE_SERVICE_ROLE_KEY"),
       { auth: { persistSession: false, autoRefreshToken: false } },
@@ -336,7 +494,7 @@ Deno.serve(async (request) => {
         }, 502);
       }
 
-      let seasonProbe: Json | null = null;
+      let seasonProbe: ApiFootballPayload | null = null;
       let seasonProbeError: ApiProviderError | null = null;
       beforeApiRequest();
       try {
@@ -670,7 +828,7 @@ Deno.serve(async (request) => {
         name: String(team.name ?? ""),
         code: asNullableString(team.code),
         country: asNullableString(team.country),
-        founded: Number.isSafeInteger(team.founded) ? team.founded : null,
+        founded: asSafeInteger(team.founded),
         national: team.national === true,
         logo_url: asNullableString(team.logo),
         venue,
@@ -712,19 +870,19 @@ Deno.serve(async (request) => {
         season,
         round: asNullableString(leagueData.round),
         kickoff_at: asNullableString(fixture.date),
-        timestamp_seconds: Number.isSafeInteger(fixture.timestamp) ? fixture.timestamp : null,
+        timestamp_seconds: asSafeInteger(fixture.timestamp),
         timezone: asNullableString(fixture.timezone),
         status_short: String(status.short ?? ""),
         status_long: String(status.long ?? ""),
-        elapsed: Number.isSafeInteger(status.elapsed) ? status.elapsed : null,
+        elapsed: asSafeInteger(status.elapsed),
         home_team_api_id: asNumber(home.id),
         away_team_api_id: asNumber(away.id),
         home_team_name: String(home.name ?? ""),
         away_team_name: String(away.name ?? ""),
         home_team_logo: asNullableString(home.logo),
         away_team_logo: asNullableString(away.logo),
-        goals_home: Number.isSafeInteger(goals.home) ? goals.home : null,
-        goals_away: Number.isSafeInteger(goals.away) ? goals.away : null,
+        goals_home: asSafeInteger(goals.home),
+        goals_away: asSafeInteger(goals.away),
         score,
         venue,
         last_synced_at: now,
@@ -743,7 +901,7 @@ Deno.serve(async (request) => {
     const standingsRoot = asObject(standingsPayload[0]);
     const leagueBlock = asObject(standingsRoot.league);
     const standingGroups = Array.isArray(leagueBlock.standings)
-      ? leagueBlock.standings.filter(Array.isArray) as Json[][]
+      ? leagueBlock.standings.filter((group): group is Json[] => Array.isArray(group))
       : [];
     const standingsMatch = asNumber(leagueBlock.id) === leagueId
       && asNumber(leagueBlock.season) === season;
@@ -787,7 +945,7 @@ Deno.serve(async (request) => {
       standingsUpserted = standingRows.length;
     }
 
-    const playerRowsById = new Map<number, Json>();
+    const playerRowsById = new Map<number, Database["public"]["Tables"]["football_players"]["Insert"]>();
     if (playersCovered) {
       for (const item of playersPayload) {
         const player = asObject(item.player);
@@ -813,7 +971,7 @@ Deno.serve(async (request) => {
           player_name: playerName,
           first_name: asNullableString(player.firstname),
           last_name: asNullableString(player.lastname),
-          age: Number.isSafeInteger(player.age) ? player.age : null,
+          age: asSafeInteger(player.age),
           birth_date: parseBirthDate(birth.date),
           birth_place: asNullableString(birth.place),
           birth_country: asNullableString(birth.country),
