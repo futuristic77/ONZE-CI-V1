@@ -58,41 +58,89 @@ function isIvoryCoast(value: unknown): boolean {
   return country === "ivory coast" || country === "cote d ivoire";
 }
 
+const PAGINATED_ENDPOINTS = new Set(["/teams", "/fixtures", "/standings", "/players"]);
+
+type ProviderFailureKind = "provider_restricted" | "provider_error" | "invalid_response";
+
+class ApiProviderError extends Error {
+  constructor(
+    readonly httpStatus: number | null,
+    readonly kind: ProviderFailureKind,
+    message: string,
+    readonly endpoint: string | null = null,
+  ) {
+    super(message);
+    this.name = "ApiProviderError";
+  }
+}
+
 function hasFixtureCoverage(value: unknown): boolean {
-  return value === true || isObject(value);
+  if (value === true) return true;
+  if (!isObject(value)) return false;
+  return Object.values(value).some((indicator) => indicator === true);
+}
+
+function coverageStatus(value: unknown): "available" | "incomplete" | "unavailable" | "unknown" {
+  if (value === true) return "available";
+  if (value === false || value == null) return "unavailable";
+  if (!isObject(value)) return "unknown";
+  const indicators = Object.values(value).filter((indicator) => typeof indicator === "boolean");
+  if (indicators.length === 0) return "unknown";
+  const availableCount = indicators.filter(Boolean).length;
+  if (availableCount === 0) return "unavailable";
+  return availableCount === indicators.length ? "available" : "incomplete";
+}
+
+function providerErrorMessages(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map((item) => String(item)).filter(Boolean);
+  if (isObject(value)) {
+    return Object.values(value).flatMap((item) => {
+      if (typeof item === "string" || typeof item === "number") return [String(item)];
+      if (Array.isArray(item)) return item.map((entry) => String(entry));
+      return [];
+    }).filter(Boolean);
+  }
+  return value ? [String(value)] : [];
+}
+
+function classifyProviderFailure(message: string): ProviderFailureKind {
+  return /plan|subscription|upgrade|do not have access|not allowed|access to this season/i.test(message)
+    ? "provider_restricted"
+    : "provider_error";
 }
 
 async function apiGet(path: string, apiKey: string): Promise<Json> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    headers: { "x-apisports-key": apiKey },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      headers: { "x-apisports-key": apiKey },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    throw new ApiProviderError(null, "provider_error", "Échec réseau ou délai dépassé.", path);
+  }
 
   let body: unknown;
   try {
     body = await response.json();
   } catch {
-    throw new Error("API-Football returned invalid JSON.");
+    throw new ApiProviderError(response.status, "invalid_response", "API-Football returned invalid JSON.", path);
   }
 
-  if (!isObject(body)) throw new Error("API-Football returned an invalid response.");
-
-  const payload = body;
-  const apiErrors = payload.errors;
-  const hasApiErrors = Array.isArray(apiErrors)
-    ? apiErrors.length > 0
-    : isObject(apiErrors)
-    ? Object.keys(apiErrors).length > 0
-    : Boolean(apiErrors);
-
-  if (!response.ok || hasApiErrors) {
-    throw new Error(`API-Football request failed (HTTP ${response.status}).`);
-  }
-  if (!Array.isArray(payload.response)) {
-    throw new Error("API-Football response is missing its data array.");
+  if (!isObject(body)) {
+    throw new ApiProviderError(response.status, "invalid_response", "API-Football returned an invalid response.", path);
   }
 
-  return payload;
+  const messages = providerErrorMessages(body.errors);
+  if (!response.ok || messages.length > 0) {
+    const message = messages.join("; ").slice(0, 500) || `HTTP ${response.status}`;
+    throw new ApiProviderError(response.status, classifyProviderFailure(message), message, path);
+  }
+  if (!Array.isArray(body.response)) {
+    throw new ApiProviderError(response.status, "invalid_response", "API-Football response is missing its data array.", path);
+  }
+
+  return { ...body, _httpStatus: response.status };
 }
 
 async function apiGetAllPages(
@@ -100,6 +148,11 @@ async function apiGetAllPages(
   apiKey: string,
   beforeRequest: () => void,
 ): Promise<Json[]> {
+  const endpoint = path.split("?", 1)[0];
+  if (!PAGINATED_ENDPOINTS.has(endpoint)) {
+    throw new Error(`Pagination is not supported for ${endpoint}.`);
+  }
+
   const rows: Json[] = [];
   let totalPages = 1;
 
@@ -116,19 +169,57 @@ async function apiGetAllPages(
       const reportedTotal = Number(paging.total);
       const currentPage = Number(paging.current ?? page);
       if (!Number.isSafeInteger(reportedTotal) || reportedTotal < 0) {
-        throw new Error("API-Football returned invalid pagination metadata.");
+        throw new ApiProviderError(200, "invalid_response", "API-Football returned invalid pagination metadata.");
       }
       if (!Number.isSafeInteger(currentPage) || currentPage !== page) {
-        throw new Error("API-Football returned inconsistent pagination metadata.");
+        throw new ApiProviderError(200, "invalid_response", "API-Football returned inconsistent pagination metadata.");
       }
       if (reportedTotal > MAX_PAGES_PER_RESOURCE) {
-        throw new Error("API-Football page limit exceeded.");
+        throw new ApiProviderError(200, "invalid_response", "API-Football page limit exceeded.");
       }
       totalPages = reportedTotal;
     }
   }
 
   return rows;
+}
+
+function withoutRows<T extends { rows: Json[] }>(report: T) {
+  const availability = { ...report };
+  delete availability.rows;
+  return availability;
+}
+
+async function probePagedEndpoint(
+  endpoint: string,
+  apiKey: string,
+  beforeRequest: () => void,
+  coverage: unknown,
+) {
+  const pagedPath = `${endpoint}?league=${EXPECTED_LEAGUE_ID}&season=${EXPECTED_SEASON}`;
+  try {
+    const rows = await apiGetAllPages(pagedPath, apiKey, beforeRequest);
+    return {
+      endpoint: `GET ${pagedPath}`,
+      status: rows.length > 0 ? "available" : "unavailable",
+      httpStatus: 200,
+      records: rows.length,
+      declaredCoverage: coverageStatus(coverage),
+      error: rows.length > 0 ? null : "L’API a répondu sans enregistrement pour cette saison.",
+      rows,
+    };
+  } catch (error) {
+    const providerError = error instanceof ApiProviderError ? error : null;
+    return {
+      endpoint: `GET ${pagedPath}`,
+      status: providerError?.kind === "provider_restricted" ? "provider_restricted" : "unavailable",
+      httpStatus: providerError?.httpStatus ?? null,
+      records: 0,
+      declaredCoverage: coverageStatus(coverage),
+      error: providerError?.message ?? "Échec réseau ou limite de requêtes API-Football.",
+      rows: [] as Json[],
+    };
+  }
 }
 
 function parseBirthDate(value: unknown): string | null {
@@ -180,11 +271,9 @@ Deno.serve(async (request) => {
   try {
     {
       stage = "validation en lecture seule de la Ligue 1 LONACI";
-      const leagueEntries = await apiGetAllPages(
-        `/leagues?id=${EXPECTED_LEAGUE_ID}`,
-        apiKey,
-        beforeApiRequest,
-      );
+      beforeApiRequest();
+      const leaguePayload = await apiGet(`/leagues?id=${EXPECTED_LEAGUE_ID}`, apiKey);
+      const leagueEntries = leaguePayload.response.filter(isObject);
       const leagueEntry = leagueEntries.find((entry) => {
         const league = asObject(entry.league);
         const country = asObject(entry.country);
@@ -218,62 +307,122 @@ Deno.serve(async (request) => {
         }, 502);
       }
 
+      let seasonProbe: Json | null = null;
+      let seasonProbeError: ApiProviderError | null = null;
       beforeApiRequest();
-      const seasonProbeResponse = await fetch(
-        `${API_BASE}/leagues?id=${EXPECTED_LEAGUE_ID}&season=${EXPECTED_SEASON}`,
-        {
-          headers: { "x-apisports-key": apiKey },
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        },
-      );
-      let seasonProbeBody: unknown;
       try {
-        seasonProbeBody = await seasonProbeResponse.json();
-      } catch {
+        seasonProbe = await apiGet(
+          `/leagues?id=${EXPECTED_LEAGUE_ID}&season=${EXPECTED_SEASON}`,
+          apiKey,
+        );
+      } catch (error) {
+        if (!dryRun) throw error;
+        seasonProbeError = error instanceof ApiProviderError
+          ? error
+          : new ApiProviderError(null, "provider_error", "Échec de la requête saison API-Football.");
+      }
+      const seasonEntries = Array.isArray(seasonProbe?.response)
+        ? seasonProbe.response.filter(isObject)
+        : [];
+      const seasonStatus = seasonProbeError?.kind === "provider_restricted"
+        ? "provider_restricted"
+        : seasonEntries.length > 0
+        ? "available"
+        : "unavailable";
+
+      if (dryRun) {
+        const declaredCoverage = asObject(leagueEntry.coverage);
+        const [teamsReport, fixturesReport, standingsReport] = await Promise.all([
+          probePagedEndpoint("/teams", apiKey, beforeApiRequest, null),
+          probePagedEndpoint("/fixtures", apiKey, beforeApiRequest, declaredCoverage.fixtures),
+          probePagedEndpoint("/standings", apiKey, beforeApiRequest, declaredCoverage.standings),
+        ]);
+        const teamsAvailability = withoutRows(teamsReport);
+        const fixtureRows = fixturesReport.rows;
+        const fixturesAvailability = withoutRows(fixturesReport);
+        const standingsAvailability = withoutRows(standingsReport);
+        const completedResults = fixtureRows.filter((item) => {
+          const goals = asObject(item.goals);
+          const fixture = asObject(item.fixture);
+          const status = asObject(fixture.status);
+          return goals.home !== null && goals.home !== undefined
+            && goals.away !== null && goals.away !== undefined
+            && typeof status.short === "string"
+            && ["FT", "AET", "PEN"].includes(status.short);
+        }).length;
+        const resultsReport = {
+          endpoint: `Dérivé de ${fixturesReport.endpoint}`,
+          status: fixturesReport.status === "provider_restricted"
+            ? "provider_restricted"
+            : completedResults > 0
+            ? "available"
+            : fixturesReport.records > 0
+            ? "incomplete"
+            : "unavailable",
+          httpStatus: fixturesReport.httpStatus,
+          records: completedResults,
+          declaredCoverage: fixturesReport.declaredCoverage,
+          error: completedResults > 0
+            ? null
+            : "Aucun résultat final avec scores n’a été retourné.",
+        };
+        const reports = {
+          season: {
+            endpoint: `GET /leagues?id=${EXPECTED_LEAGUE_ID}&season=${EXPECTED_SEASON}`,
+            status: seasonStatus,
+            httpStatus: seasonProbeError?.httpStatus ?? asNumber(seasonProbe?._httpStatus, 200),
+            records: seasonEntries.length,
+            error: seasonProbeError?.message ?? (seasonEntries.length ? null : "Aucune entrée retournée pour la saison."),
+          },
+          teams: teamsAvailability,
+          fixtures: fixturesAvailability,
+          results: resultsReport,
+          standings: standingsAvailability,
+        };
+        const restrictions = Object.entries(reports)
+          .filter(([, report]) => report.status === "provider_restricted")
+          .map(([name, report]) => ({ dataset: name, endpoint: report.endpoint, season: EXPECTED_SEASON, error: report.error }));
+        const unavailable = Object.values(reports).some((report) =>
+          report.status === "unavailable" || report.status === "incomplete"
+        );
+        const outcome = restrictions.length > 0
+          ? "provider_restricted"
+          : unavailable || seasonStatus !== "available"
+          ? "incomplete"
+          : "ready";
+
         return json({
-          ok: false,
+          ok: outcome === "ready",
           dryRun: true,
           writesPerformed: false,
-          error: "API-Football a retourné une réponse invalide pour la saison 2026.",
-        }, 502);
+          outcome,
+          competition: {
+            name: String(league.name),
+            country: String(country.name),
+            leagueId: EXPECTED_LEAGUE_ID,
+          },
+          season: EXPECTED_SEASON,
+          seasonListedInCatalog: true,
+          availability: reports,
+          restrictions,
+          requestsMade,
+        }, outcome === "provider_restricted" ? 503 : 200);
       }
-      const seasonProbe = asObject(seasonProbeBody);
-      const probeErrors = seasonProbe.errors;
-      const hasProbeErrors = Array.isArray(probeErrors)
-        ? probeErrors.length > 0
-        : isObject(probeErrors)
-        ? Object.keys(probeErrors).length > 0
-        : Boolean(probeErrors);
-      const planRestricted = isObject(probeErrors)
-        && Object.values(probeErrors).some((value) => typeof value === "string" && /plan|access/i.test(value));
-      const seasonDataAccessible = seasonProbeResponse.ok
-        && !hasProbeErrors
-        && Array.isArray(seasonProbe.response)
-        && seasonProbe.response.length > 0;
 
-      const validationResult = {
-        ok: true,
-        dryRun,
-        writesPerformed: false,
-        outcome: seasonDataAccessible
-          ? "ready"
-          : planRestricted
-          ? "provider_plan_restricted"
-          : "provider_unavailable",
-        competition: {
-          name: String(league.name),
-          country: String(country.name),
-          leagueId: EXPECTED_LEAGUE_ID,
-        },
-        season: EXPECTED_SEASON,
-        seasonListedInCatalog: true,
-        seasonDataAccessible,
-        providerRestriction: planRestricted ? "API-Football plan does not permit season 2026" : null,
-        apiHttpStatus: seasonProbeResponse.status,
-        requestsMade,
-      };
-      if (dryRun) return json(validationResult);
-      if (!seasonDataAccessible) return json(validationResult, 503);
+      const seasonDataAccessible = seasonStatus === "available";
+      if (!seasonDataAccessible) {
+        return json({
+          ok: false,
+          dryRun: false,
+          writesPerformed: false,
+          outcome: seasonStatus,
+          error: seasonProbeError?.message ?? "La saison 2026 n’est pas accessible via API-Football.",
+          endpoint: `/leagues?id=${EXPECTED_LEAGUE_ID}&season=${EXPECTED_SEASON}`,
+          season: EXPECTED_SEASON,
+          httpStatus: seasonProbeError?.httpStatus ?? asNumber(seasonProbe?._httpStatus, 200),
+          requestsMade,
+        }, 503);
+      }
     }
 
     const { data: run, error: runError } = await supabase
@@ -285,11 +434,9 @@ Deno.serve(async (request) => {
     runId = run.id;
 
     stage = "vérification de la compétition Ivory Coast – Ligue 1";
-    const leagueEntries = await apiGetAllPages(
-      `/leagues?id=${EXPECTED_LEAGUE_ID}`,
-      apiKey,
-      beforeApiRequest,
-    );
+    beforeApiRequest();
+    const productionLeaguePayload = await apiGet(`/leagues?id=${EXPECTED_LEAGUE_ID}`, apiKey);
+    const leagueEntries = productionLeaguePayload.response.filter(isObject);
     const leagueEntry = leagueEntries.find((entry) => {
       const league = asObject(entry.league);
       const country = asObject(entry.country);
@@ -604,8 +751,12 @@ Deno.serve(async (request) => {
     if (finishError) throw finishError;
 
     return json({ ok: true, status: finalStatus, ...result });
-  } catch {
-    const message = `Échec pendant ${stage}.`;
+  } catch (error) {
+    const providerError = error instanceof ApiProviderError ? error : null;
+    const restricted = providerError?.kind === "provider_restricted";
+    const message = restricted
+      ? `API-Football refuse l’accès au endpoint ${providerError.endpoint ?? stage} pour la saison ${EXPECTED_SEASON}: ${providerError.message}`
+      : `Échec pendant ${stage}.`;
     if (runId) {
       await supabase.from("football_sync_runs").update({
         status: "error",
@@ -620,8 +771,9 @@ Deno.serve(async (request) => {
     }
     return json({
       ok: false,
-      error: "Synchronisation échouée. Consultez le journal administrateur.",
+      error: restricted ? message : "Synchronisation échouée. Consultez le journal administrateur.",
+      ...(restricted ? { endpoint: providerError?.endpoint, season: EXPECTED_SEASON, httpStatus: providerError?.httpStatus } : {}),
       requestsMade,
-    }, 500);
+    }, restricted ? 503 : 500);
   }
 });
