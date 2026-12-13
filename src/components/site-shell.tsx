@@ -1,6 +1,6 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import { Activity, ArrowUpRight, CalendarDays, ClipboardList, Home, Search, Shield, Sparkles, Users } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 
 const sections = [
   { to: '/', label: 'Accueil', icon: Home },
@@ -13,6 +13,7 @@ const sections = [
 
 export function SiteShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const searchInput = useRef<HTMLInputElement>(null)
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -31,10 +32,10 @@ export function SiteShell({ children }: { children: ReactNode }) {
           </nav>
           <div className="header-actions">
             <form action="/recherche" method="get" role="search" className="search-form">
-              <Search aria-hidden="true" size={17} />
+              <button className="search-toggle" type="button" aria-label="Ouvrir la recherche" onClick={() => searchInput.current?.focus()}><Search aria-hidden="true" size={17} /></button>
               <label className="sr-only" htmlFor="site-search">Rechercher sur ONZE CI</label>
-              <input id="site-search" name="q" type="search" placeholder="Rechercher" />
-              <button type="submit" aria-label="Lancer la recherche"><ArrowUpRight aria-hidden="true" size={16} /></button>
+              <input ref={searchInput} id="site-search" name="q" type="search" placeholder="Rechercher" />
+              <button className="search-submit" type="submit" aria-label="Lancer la recherche"><ArrowUpRight aria-hidden="true" size={16} /></button>
             </form>
             <Link to="/administration" className="admin-link"><ClipboardList aria-hidden="true" size={16} /><span>Espace admin</span></Link>
           </div>

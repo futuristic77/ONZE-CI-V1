@@ -3,12 +3,12 @@
 # dependencies
 /node_modules
 
-# next.js
+# generated build output
 /.next/
 /out/
-
-# production
-/build
+/build/
+/.output/
+/dev-dist/
 
 # debug
 npm-debug.log*
@@ -18,10 +18,10 @@ yarn-error.log*
 
 # env files
 .env*
+!.env.example
 
 # vercel
 .vercel
 
 # typescript
 *.tsbuildinfo
-next-env.d.ts

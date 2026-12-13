@@ -60,7 +60,8 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .search-form { display: flex; height: 39px; align-items: center; gap: 8px; border: 1px solid rgb(26 26 26 / 14%); border-radius: 999px; background: rgb(255 255 255 / 65%); padding: 0 7px 0 12px; color: rgb(26 26 26 / 60%); }
 .search-form input { width: 96px; border: 0; outline: 0; background: transparent; color: var(--black); font-size: 12px; }
 .search-form input::placeholder { color: rgb(26 26 26 / 55%); }
-.search-form button { display: grid; width: 27px; height: 27px; place-items: center; border: 0; border-radius: 50%; background: var(--green); color: var(--white); cursor: pointer; }
+.search-form .search-toggle { display: grid; width: 27px; height: 27px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; background: transparent; color: rgb(26 26 26 / 70%); cursor: pointer; }
+.search-form .search-submit { display: grid; width: 27px; height: 27px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; background: var(--green); color: var(--white); cursor: pointer; }
 .admin-link { display: inline-flex; align-items: center; gap: 7px; color: var(--black); font-size: 11px; font-weight: 700; white-space: nowrap; }
 .admin-link:hover { color: var(--green); }
 .site-main { min-height: calc(100vh - 170px); }
@@ -141,11 +142,12 @@ h1, h2, p { margin-top: 0; }
   .header-inner { min-height: 68px; padding-inline: 18px; }
   .brand-word { font-size: 25px; }
   .brand-caption { font-size: 8px; letter-spacing: 2px; }
-  .search-form { width: 40px; justify-content: center; padding: 0; }
-  .search-form input, .search-form button { display: none; }
-  .search-form:focus-within { position: absolute; right: 18px; left: 130px; z-index: 1; width: auto; justify-content: flex-start; padding-left: 12px; }
-  .search-form:focus-within input { display: block; width: 100%; }
-  .search-form:focus-within button { display: grid; flex: 0 0 auto; }
+  .search-form { width: 40px; justify-content: center; gap: 0; padding: 0; }
+  .search-form input { display: block; width: 0; min-width: 0; flex: 0 0 0; padding: 0; opacity: 0; }
+  .search-form .search-submit { display: none; }
+  .search-form:focus-within { position: absolute; right: 18px; left: 130px; z-index: 1; width: auto; justify-content: flex-start; gap: 8px; padding-left: 12px; }
+  .search-form:focus-within input { width: 100%; flex: 1 1 auto; opacity: 1; }
+  .search-form:focus-within .search-submit { display: grid; flex: 0 0 auto; }
   .admin-link { display: none; }
   .home-page { padding: 26px 18px 58px; }
   .hero-section { gap: 24px; }
