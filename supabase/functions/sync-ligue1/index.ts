@@ -2,11 +2,12 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const API_BASE = "https://v3.football.api-sports.io";
 const PROVIDER = "api-football";
-const COUNTRY = "Ivory-Coast";
-const COMPETITION_NAME = "Ligue 1";
+const EXPECTED_LEAGUE_ID = 123;
+const EXPECTED_LEAGUE_NAME = "ligue 1";
 const REQUEST_TIMEOUT_MS = 15_000;
-const MAX_API_REQUESTS = 20;
-const MAX_PAGES_PER_RESOURCE = 10;
+const MAX_API_REQUESTS = 45;
+const MAX_PAGES_PER_RESOURCE = 30;
+const UPSERT_BATCH_SIZE = 100;
 const MIN_SYNC_TOKEN_LENGTH = 64;
 const MAX_SYNC_TOKEN_LENGTH = 512;
 
@@ -28,6 +29,22 @@ function requiredEnv(name: string): string {
   return value;
 }
 
+function isObject(value: unknown): value is Json {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function asObject(value: unknown): Json {
+  return isObject(value) ? value : {};
+}
+
+function asNumber(value: unknown, fallback = 0): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function asNullableString(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
 function constantTimeEqual(expected: string, actual: string): boolean {
   if (expected.length > MAX_SYNC_TOKEN_LENGTH || actual.length > MAX_SYNC_TOKEN_LENGTH) return false;
 
@@ -44,6 +61,24 @@ function constantTimeEqual(expected: string, actual: string): boolean {
   return difference === 0;
 }
 
+function normalizeName(value: unknown): string {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function isIvoryCoast(value: unknown): boolean {
+  const country = normalizeName(value);
+  return country === "ivory coast" || country === "cote d ivoire";
+}
+
+function hasFixtureCoverage(value: unknown): boolean {
+  return value === true || isObject(value);
+}
+
 async function apiGet(path: string, apiKey: string): Promise<Json> {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: { "x-apisports-key": apiKey },
@@ -57,15 +92,13 @@ async function apiGet(path: string, apiKey: string): Promise<Json> {
     throw new Error("API-Football returned invalid JSON.");
   }
 
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    throw new Error("API-Football returned an invalid response.");
-  }
+  if (!isObject(body)) throw new Error("API-Football returned an invalid response.");
 
-  const payload = body as Json;
+  const payload = body;
   const apiErrors = payload.errors;
   const hasApiErrors = Array.isArray(apiErrors)
     ? apiErrors.length > 0
-    : apiErrors !== null && typeof apiErrors === "object"
+    : isObject(apiErrors)
     ? Object.keys(apiErrors).length > 0
     : Boolean(apiErrors);
 
@@ -88,20 +121,22 @@ async function apiGetAllPages(
   let totalPages = 1;
 
   for (let page = 1; page <= totalPages; page += 1) {
-    if (page > MAX_PAGES_PER_RESOURCE) {
-      throw new Error("API-Football page limit exceeded.");
-    }
+    if (page > MAX_PAGES_PER_RESOURCE) throw new Error("API-Football page limit exceeded.");
 
     beforeRequest();
     const separator = path.includes("?") ? "&" : "?";
     const payload = await apiGet(`${path}${separator}page=${page}`, apiKey);
-    rows.push(...payload.response as Json[]);
+    rows.push(...payload.response.filter(isObject));
 
-    const paging = payload.paging as Json | undefined;
-    if (paging?.total !== undefined) {
+    const paging = asObject(payload.paging);
+    if (paging.total !== undefined) {
       const reportedTotal = Number(paging.total);
-      if (!Number.isSafeInteger(reportedTotal) || reportedTotal < 1) {
+      const currentPage = Number(paging.current ?? page);
+      if (!Number.isSafeInteger(reportedTotal) || reportedTotal < 0) {
         throw new Error("API-Football returned invalid pagination metadata.");
+      }
+      if (!Number.isSafeInteger(currentPage) || currentPage !== page) {
+        throw new Error("API-Football returned inconsistent pagination metadata.");
       }
       if (reportedTotal > MAX_PAGES_PER_RESOURCE) {
         throw new Error("API-Football page limit exceeded.");
@@ -113,8 +148,17 @@ async function apiGetAllPages(
   return rows;
 }
 
-function asNumber(value: unknown, fallback = 0): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+function parseBirthDate(value: unknown): string | null {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  return value;
+}
+
+function splitIntoBatches<T>(rows: T[], batchSize: number): T[][] {
+  const batches: T[][] = [];
+  for (let index = 0; index < rows.length; index += batchSize) {
+    batches.push(rows.slice(index, index + batchSize));
+  }
+  return batches;
 }
 
 Deno.serve(async (request) => {
@@ -155,9 +199,15 @@ Deno.serve(async (request) => {
   let runId: string | null = null;
   let requestsMade = 0;
   let teamsUpserted = 0;
+  let playersUpserted = 0;
   let fixturesUpserted = 0;
   let standingsUpserted = 0;
   let stage = "création du journal";
+
+  const beforeApiRequest = () => {
+    if (requestsMade >= MAX_API_REQUESTS) throw new Error("API request budget exceeded.");
+    requestsMade += 1;
+  };
 
   try {
     const { data: run, error: runError } = await supabase
@@ -168,71 +218,80 @@ Deno.serve(async (request) => {
     if (runError) throw runError;
     runId = run.id;
 
-    stage = "recherche de la Ligue 1";
-    const candidates = await apiGetAllPages(
-      `/leagues?country=${encodeURIComponent(COUNTRY)}`,
+    stage = "vérification de la compétition Ivory Coast – Ligue 1";
+    const leagueEntries = await apiGetAllPages(
+      `/leagues?id=${EXPECTED_LEAGUE_ID}`,
       apiKey,
-      () => {
-        if (requestsMade >= MAX_API_REQUESTS) throw new Error("API request budget exceeded.");
-        requestsMade += 1;
-      },
+      beforeApiRequest,
     );
-    const leagueEntry = candidates.find((entry) => {
-      const league = entry.league as Json | undefined;
-      const country = entry.country as Json | undefined;
-      return String(league?.name ?? "").toLowerCase() === "ligue 1"
-        && String(country?.name ?? "").toLowerCase().includes("ivory");
+    const leagueEntry = leagueEntries.find((entry) => {
+      const league = asObject(entry.league);
+      const country = asObject(entry.country);
+      return asNumber(league.id) === EXPECTED_LEAGUE_ID
+        && normalizeName(league.name) === EXPECTED_LEAGUE_NAME
+        && isIvoryCoast(country.name);
     });
 
     if (!leagueEntry) {
-      throw new Error("Ligue 1 de Côte d’Ivoire introuvable dans le catalogue API-Football.");
+      throw new Error("L’ID 123 ne correspond pas à Ivory Coast – Ligue 1 dans le catalogue API-Football.");
     }
 
-    const league = leagueEntry.league as Json;
-    const country = leagueEntry.country as Json;
-    const seasons = (leagueEntry.seasons ?? []) as Json[];
-    const selectedSeason =
-      seasons.find((item) => item.current === true) ??
-      seasons.sort((left, right) => asNumber(right.year) - asNumber(left.year))[0];
-
-    if (!selectedSeason || typeof selectedSeason.year !== "number") {
-      throw new Error("Aucune saison exploitable n’est disponible pour la Ligue 1 ivoirienne.");
+    const league = asObject(leagueEntry.league);
+    const country = asObject(leagueEntry.country);
+    const seasons = Array.isArray(leagueEntry.seasons)
+      ? leagueEntry.seasons.filter(isObject)
+      : [];
+    const selectedSeason = seasons.find((item) => item.current === true);
+    if (!selectedSeason || !Number.isSafeInteger(selectedSeason.year)) {
+      throw new Error("La saison courante de la Ligue 1 (ID 123) n’est pas confirmée par l’API.");
     }
 
     const leagueId = asNumber(league.id);
     const season = asNumber(selectedSeason.year);
-    if (leagueId < 1) throw new Error("Identifiant Ligue 1 invalide.");
-    const coverage = leagueEntry.coverage ?? {};
-    stage = "récupération des équipes, rencontres et classements";
-    const beforeApiRequest = () => {
-      if (requestsMade >= MAX_API_REQUESTS) throw new Error("API request budget exceeded.");
-      requestsMade += 1;
-    };
+    if (leagueId !== EXPECTED_LEAGUE_ID) throw new Error("Identifiant de compétition inattendu.");
+
+    const coverage = asObject(leagueEntry.coverage);
+    const fixturesCovered = hasFixtureCoverage(coverage.fixtures);
+    const standingsCovered = coverage.standings === true;
+    const playersCovered = coverage.players === true;
+
+    stage = "récupération des équipes et des données couvertes";
     const teamsPayload = await apiGetAllPages(
       `/teams?league=${leagueId}&season=${season}`,
       apiKey,
       beforeApiRequest,
     );
-    const fixturesPayload = await apiGetAllPages(
-      `/fixtures?league=${leagueId}&season=${season}`,
-      apiKey,
-      beforeApiRequest,
-    );
-    const standingsPayload = await apiGetAllPages(
-      `/standings?league=${leagueId}&season=${season}`,
-      apiKey,
-      beforeApiRequest,
-    );
+    const fixturesPayload = fixturesCovered
+      ? await apiGetAllPages(
+        `/fixtures?league=${leagueId}&season=${season}`,
+        apiKey,
+        beforeApiRequest,
+      )
+      : [];
+    const standingsPayload = standingsCovered
+      ? await apiGetAllPages(
+        `/standings?league=${leagueId}&season=${season}`,
+        apiKey,
+        beforeApiRequest,
+      )
+      : [];
+    const playersPayload = playersCovered
+      ? await apiGetAllPages(
+        `/players?league=${leagueId}&season=${season}`,
+        apiKey,
+        beforeApiRequest,
+      )
+      : [];
 
     const now = new Date().toISOString();
     const competitionRow = {
       provider: PROVIDER,
       provider_league_id: leagueId,
-      name: String(league.name ?? COMPETITION_NAME),
-      country: String(country?.name ?? COUNTRY),
+      name: String(league.name),
+      country: String(country.name),
       season,
-      logo_url: typeof league.logo === "string" ? league.logo : null,
-      is_current: selectedSeason.current === true,
+      logo_url: asNullableString(league.logo),
+      is_current: true,
       coverage,
       last_synced_at: now,
       updated_at: now,
@@ -243,7 +302,7 @@ Deno.serve(async (request) => {
       .from("football_competitions")
       .update({ is_current: false, updated_at: now })
       .eq("provider", PROVIDER)
-      .eq("provider_league_id", leagueId)
+      .eq("provider_league_id", EXPECTED_LEAGUE_ID)
       .neq("season", season);
     if (previousSeasonError) throw previousSeasonError;
 
@@ -254,22 +313,22 @@ Deno.serve(async (request) => {
     if (competitionError) throw competitionError;
 
     const teamRows = teamsPayload.map((item) => {
-      const team = (item.team ?? {}) as Json;
-      const venue = (item.venue ?? {}) as Json;
+      const team = asObject(item.team);
+      const venue = asObject(item.venue);
       return {
         provider: PROVIDER,
         provider_team_id: asNumber(team.id),
-        name: String(team.name ?? "Équipe inconnue"),
-        code: typeof team.code === "string" ? team.code : null,
-        country: typeof team.country === "string" ? team.country : null,
-        founded: typeof team.founded === "number" ? team.founded : null,
+        name: String(team.name ?? ""),
+        code: asNullableString(team.code),
+        country: asNullableString(team.country),
+        founded: Number.isSafeInteger(team.founded) ? team.founded : null,
         national: team.national === true,
-        logo_url: typeof team.logo === "string" ? team.logo : null,
+        logo_url: asNullableString(team.logo),
         venue,
         last_synced_at: now,
         updated_at: now,
       };
-    }).filter((row) => row.provider_team_id > 0);
+    }).filter((row) => row.provider_team_id > 0 && row.name.length > 0);
 
     if (teamRows.length) {
       stage = "enregistrement des équipes";
@@ -279,81 +338,91 @@ Deno.serve(async (request) => {
       teamsUpserted = teamRows.length;
     }
 
-    const fixtureRows = fixturesPayload.map((item) => {
-      const fixture = (item.fixture ?? {}) as Json;
-      const leagueData = (item.league ?? {}) as Json;
-      const teams = (item.teams ?? {}) as Json;
-      const home = (teams.home ?? {}) as Json;
-      const away = (teams.away ?? {}) as Json;
-      const goals = (item.goals ?? {}) as Json;
-      const score = (item.score ?? {}) as Json;
-      const venue = (fixture.venue ?? {}) as Json;
-      const status = (fixture.status ?? {}) as Json;
-      return {
+    const fixtureRows = fixturesPayload.flatMap((item) => {
+      const fixture = asObject(item.fixture);
+      const leagueData = asObject(item.league);
+      if (asNumber(leagueData.id) !== leagueId || asNumber(leagueData.season) !== season) return [];
+      const teams = asObject(item.teams);
+      const home = asObject(teams.home);
+      const away = asObject(teams.away);
+      const goals = asObject(item.goals);
+      const score = asObject(item.score);
+      const status = asObject(fixture.status);
+      const venue = asObject(fixture.venue);
+      const fixtureId = asNumber(fixture.id);
+      if (fixtureId < 1 || asNumber(home.id) < 1 || asNumber(away.id) < 1) return [];
+
+      return [{
         provider: PROVIDER,
-        provider_fixture_id: asNumber(fixture.id),
+        provider_fixture_id: fixtureId,
         provider_league_id: leagueId,
         season,
-        round: typeof leagueData.round === "string" ? leagueData.round : null,
-        kickoff_at: typeof fixture.date === "string" ? fixture.date : null,
-        timestamp_seconds: typeof fixture.timestamp === "number" ? fixture.timestamp : null,
-        timezone: typeof fixture.timezone === "string" ? fixture.timezone : null,
-        status_short: String(status.short ?? "NS"),
-        status_long: String(status.long ?? "Not Started"),
-        elapsed: typeof status.elapsed === "number" ? status.elapsed : null,
+        round: asNullableString(leagueData.round),
+        kickoff_at: asNullableString(fixture.date),
+        timestamp_seconds: Number.isSafeInteger(fixture.timestamp) ? fixture.timestamp : null,
+        timezone: asNullableString(fixture.timezone),
+        status_short: String(status.short ?? ""),
+        status_long: String(status.long ?? ""),
+        elapsed: Number.isSafeInteger(status.elapsed) ? status.elapsed : null,
         home_team_api_id: asNumber(home.id),
         away_team_api_id: asNumber(away.id),
-        home_team_name: String(home.name ?? "Équipe inconnue"),
-        away_team_name: String(away.name ?? "Équipe inconnue"),
-        home_team_logo: typeof home.logo === "string" ? home.logo : null,
-        away_team_logo: typeof away.logo === "string" ? away.logo : null,
-        goals_home: typeof goals.home === "number" ? goals.home : null,
-        goals_away: typeof goals.away === "number" ? goals.away : null,
+        home_team_name: String(home.name ?? ""),
+        away_team_name: String(away.name ?? ""),
+        home_team_logo: asNullableString(home.logo),
+        away_team_logo: asNullableString(away.logo),
+        goals_home: Number.isSafeInteger(goals.home) ? goals.home : null,
+        goals_away: Number.isSafeInteger(goals.away) ? goals.away : null,
         score,
         venue,
         last_synced_at: now,
         updated_at: now,
-      };
-    }).filter((row) => row.provider_fixture_id > 0);
+      }];
+    });
 
     if (fixtureRows.length) {
-      stage = "enregistrement des rencontres";
+      stage = "enregistrement des rencontres et résultats";
       const { error } = await supabase.from("football_fixtures")
         .upsert(fixtureRows, { onConflict: "provider,provider_fixture_id" });
       if (error) throw error;
       fixturesUpserted = fixtureRows.length;
     }
 
-    const standingsRoot = (standingsPayload[0] ?? {}) as Json;
-    const leagueBlock = (standingsRoot.league ?? {}) as Json;
-    const groups = (leagueBlock.standings ?? []) as Json[][];
-    const standingRows = groups.flatMap((group) => group.map((item) => {
-      const team = (item.team ?? {}) as Json;
-      const all = (item.all ?? {}) as Json;
-      const goals = (all.goals ?? {}) as Json;
-      return {
-        provider: PROVIDER,
-        provider_league_id: leagueId,
-        season,
-        group_name: String(item.group ?? ""),
-        rank: asNumber(item.rank),
-        team_api_id: asNumber(team.id),
-        team_name: String(team.name ?? "Équipe inconnue"),
-        team_logo: typeof team.logo === "string" ? team.logo : null,
-        points: asNumber(item.points),
-        goals_diff: asNumber(item.goalsDiff),
-        form: typeof item.form === "string" ? item.form : null,
-        played: asNumber(all.played),
-        wins: asNumber(all.win),
-        draws: asNumber(all.draw),
-        losses: asNumber(all.lose),
-        goals_for: asNumber(goals.for),
-        goals_against: asNumber(goals.against),
-        description: typeof item.description === "string" ? item.description : null,
-        last_synced_at: now,
-        updated_at: now,
-      };
-    })).filter((row) => row.team_api_id > 0);
+    const standingsRoot = asObject(standingsPayload[0]);
+    const leagueBlock = asObject(standingsRoot.league);
+    const standingGroups = Array.isArray(leagueBlock.standings)
+      ? leagueBlock.standings.filter(Array.isArray) as Json[][]
+      : [];
+    const standingsMatch = asNumber(leagueBlock.id) === leagueId
+      && asNumber(leagueBlock.season) === season;
+    const standingRows = standingsMatch
+      ? standingGroups.flatMap((group) => group.filter(isObject).map((item) => {
+        const team = asObject(item.team);
+        const all = asObject(item.all);
+        const goals = asObject(all.goals);
+        return {
+          provider: PROVIDER,
+          provider_league_id: leagueId,
+          season,
+          group_name: String(item.group ?? ""),
+          rank: asNumber(item.rank),
+          team_api_id: asNumber(team.id),
+          team_name: String(team.name ?? ""),
+          team_logo: asNullableString(team.logo),
+          points: asNumber(item.points),
+          goals_diff: asNumber(item.goalsDiff),
+          form: asNullableString(item.form),
+          played: asNumber(all.played),
+          wins: asNumber(all.win),
+          draws: asNumber(all.draw),
+          losses: asNumber(all.lose),
+          goals_for: asNumber(goals.for),
+          goals_against: asNumber(goals.against),
+          description: asNullableString(item.description),
+          last_synced_at: now,
+          updated_at: now,
+        };
+      }).filter((row) => row.team_api_id > 0 && row.team_name.length > 0))
+      : [];
 
     if (standingRows.length) {
       stage = "enregistrement du classement";
@@ -365,12 +434,83 @@ Deno.serve(async (request) => {
       standingsUpserted = standingRows.length;
     }
 
+    const playerRowsById = new Map<number, Json>();
+    if (playersCovered) {
+      for (const item of playersPayload) {
+        const player = asObject(item.player);
+        const playerId = asNumber(player.id);
+        const playerName = asNullableString(player.name);
+        const statistics = Array.isArray(item.statistics)
+          ? item.statistics.filter(isObject).filter((stat) => {
+            const leagueData = asObject(stat.league);
+            return asNumber(leagueData.id) === leagueId && asNumber(leagueData.season) === season;
+          })
+          : [];
+        if (playerId < 1 || !playerName || statistics.length === 0) continue;
+
+        const firstStatistic = asObject(statistics[0]);
+        const team = asObject(firstStatistic.team);
+        const birth = asObject(player.birth);
+        playerRowsById.set(playerId, {
+          provider: PROVIDER,
+          provider_player_id: playerId,
+          provider_league_id: leagueId,
+          season,
+          provider_team_id: asNumber(team.id) > 0 ? asNumber(team.id) : null,
+          player_name: playerName,
+          first_name: asNullableString(player.firstname),
+          last_name: asNullableString(player.lastname),
+          age: Number.isSafeInteger(player.age) ? player.age : null,
+          birth_date: parseBirthDate(birth.date),
+          birth_place: asNullableString(birth.place),
+          birth_country: asNullableString(birth.country),
+          nationality: asNullableString(player.nationality),
+          height: asNullableString(player.height),
+          weight: asNullableString(player.weight),
+          injured: typeof player.injured === "boolean" ? player.injured : null,
+          photo_url: asNullableString(player.photo),
+          statistics,
+          last_synced_at: now,
+          updated_at: now,
+        });
+      }
+    }
+
+    const playerRows = [...playerRowsById.values()];
+    if (playerRows.length) {
+      stage = "enregistrement des joueurs disponibles";
+      for (const batch of splitIntoBatches(playerRows, UPSERT_BATCH_SIZE)) {
+        const { error } = await supabase.from("football_players")
+          .upsert(batch, {
+            onConflict: "provider,provider_league_id,season,provider_player_id",
+          });
+        if (error) throw error;
+      }
+      playersUpserted = playerRows.length;
+    }
+
+    const resultsAvailable = fixturesCovered;
+    const completedResults = fixtureRows.filter((row) =>
+      row.goals_home !== null && row.goals_away !== null
+    ).length;
+    const availability = {
+      teams: { queried: true, records: teamsUpserted },
+      fixtures: { covered: fixturesCovered, records: fixturesUpserted },
+      results: { covered: resultsAvailable, records: completedResults },
+      standings: { covered: standingsCovered, records: standingsUpserted },
+      players: { covered: playersCovered, records: playersUpserted },
+    };
+    const isPartial = !fixturesCovered || !standingsCovered || !playersCovered;
+    const finalStatus = isPartial ? "partial" : "success";
     const result = {
       competition: competitionRow.name,
       country: competitionRow.country,
+      leagueId,
       season,
       coverage,
+      availability,
       teams: teamsUpserted,
+      players: playersUpserted,
       fixtures: fixturesUpserted,
       standings: standingsUpserted,
       requestsMade,
@@ -381,18 +521,21 @@ Deno.serve(async (request) => {
       .update({
         competition_name: competitionRow.name,
         season,
-        status: "success",
+        status: finalStatus,
         requests_made: requestsMade,
         teams_upserted: teamsUpserted,
+        players_upserted: playersUpserted,
         fixtures_upserted: fixturesUpserted,
         standings_upserted: standingsUpserted,
         coverage,
-        message: "Synchronisation réussie.",
+        message: isPartial
+          ? "Synchronisation partielle : certaines données ne sont pas couvertes par API-Football pour cette saison."
+          : "Synchronisation réussie.",
         finished_at: now,
       }).eq("id", runId);
     if (finishError) throw finishError;
 
-    return json({ ok: true, ...result });
+    return json({ ok: true, status: finalStatus, ...result });
   } catch {
     const message = `Échec pendant ${stage}.`;
     if (runId) {
@@ -400,6 +543,7 @@ Deno.serve(async (request) => {
         status: "error",
         requests_made: requestsMade,
         teams_upserted: teamsUpserted,
+        players_upserted: playersUpserted,
         fixtures_upserted: fixturesUpserted,
         standings_upserted: standingsUpserted,
         message,
