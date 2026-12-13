@@ -8,6 +8,8 @@ import {
   TacticalPitchVS,
 } from '@/components/match-compositions'
 import { MatchSubstitutesView } from '@/components/match-substitutes'
+import { MatchPerformancePanel } from '@/components/match-performance-panel'
+import { getMatchDemoPerformance, type MatchDemoPerformance } from '@/lib/match-performance'
 import { ClubCrestBadge, GoldTrophyIcon, StadiumOutlineIcon } from '@/components/onze-visuals'
 import {
   FIXTURES,
@@ -17,6 +19,7 @@ import {
   getMatchStatsData,
   type FixtureItem,
   type MatchStatComparison,
+  type MatchStarter,
   type MatchUiStatus,
 } from '@/lib/onze-data'
 
@@ -475,11 +478,21 @@ function MatchComparisonBars({
 
 type MatchDetailTab = 'apercu' | 'compositions' | 'remplacants' | 'stats'
 
+function getDuelRating(
+  playerSlug: string | undefined,
+  starters: MatchStarter[],
+  performance: MatchDemoPerformance,
+): number {
+  const starter = starters.find((player) => player.playerSlug === playerSlug)
+  return starter ? performance.playersById[starter.id]?.rating ?? 7 : 7
+}
+
 export function MatchDetailView({ matchId }: { matchId: string }) {
   const match = getMatchById(matchId)
   const homeClub = getClubBySlug(match.homeSlug)
   const awayClub = getClubBySlug(match.awaySlug)
   const lineup = getMatchLineup(match)
+  const performance = getMatchDemoPerformance(match, lineup)
   const matchStats = getMatchStatsData(match)
   const [activeTab, setActiveTab] = useState<MatchDetailTab>('apercu')
 
@@ -605,11 +618,21 @@ export function MatchDetailView({ matchId }: { matchId: string }) {
             </div>
 
             <div className="fc-duels-stage">
-              <CrystalDuelCard player={lineup.keyDuel.home} club={homeClub} side="home" />
+              <CrystalDuelCard
+                player={lineup.keyDuel.home}
+                club={homeClub}
+                side="home"
+                rating={getDuelRating(lineup.keyDuel.home.playerSlug, lineup.homeStarters, performance)}
+              />
               <div className="fc-duel-vs-badge" aria-hidden="true">
                 <span>VS</span>
               </div>
-              <CrystalDuelCard player={lineup.keyDuel.away} club={awayClub} side="away" />
+              <CrystalDuelCard
+                player={lineup.keyDuel.away}
+                club={awayClub}
+                side="away"
+                rating={getDuelRating(lineup.keyDuel.away.playerSlug, lineup.awayStarters, performance)}
+              />
             </div>
           </section>
 
@@ -619,6 +642,13 @@ export function MatchDetailView({ matchId }: { matchId: string }) {
             homeDisplayName={match.homeName}
             awayDisplayName={match.awayName}
             lineup={lineup}
+            performance={performance}
+          />
+
+          <MatchPerformancePanel
+            homeClub={homeClub}
+            awayClub={awayClub}
+            performance={performance}
           />
 
           <BenchTwoColumns

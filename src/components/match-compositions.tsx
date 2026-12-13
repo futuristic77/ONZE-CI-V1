@@ -8,6 +8,7 @@ import type {
   MatchStarter,
 } from '@/lib/onze-data'
 import { ClubCrestBadge, IvorianFlag, StadiumOutlineIcon } from '@/components/onze-visuals'
+import { getDemoRatingTier, type MatchDemoPerformance } from '@/lib/match-performance'
 
 function getInitials(name: string): string {
   const parts = name
@@ -37,32 +38,10 @@ export function MatchVsHeaderCard({
   const isFinished = match.status === 'finished'
   const isScored = (isLive || isFinished) && match.homeScore !== null && match.awayScore !== null
 
-  const statusToneClass = isLive
-    ? 'is-live'
-    : isFinished
-      ? 'is-finished'
-      : match.status === 'postponed'
-        ? 'is-postponed'
-        : match.status === 'suspended'
-          ? 'is-suspended'
-          : 'is-scheduled'
-
-  const statusCopy = isLive
-    ? `EN DIRECT - ${match.minuteOrTime}`
-    : isFinished
-      ? 'SCORE FINAL'
-      : match.statusLabel.toUpperCase()
-
   return (
     <section className="vs-duel-header-wrap" aria-label="En-tête du duel tactique">
       <div className="vs-duel-comp-caption">
-        <span>
-          {match.competition.toUpperCase()} • JOURNÉE {match.matchday} • SAISON {match.season}
-        </span>
-        <span className={`vs-duel-status-chip ${statusToneClass}`}>
-          <i aria-hidden="true" />
-          {statusCopy}
-        </span>
+        <span>{match.competition.toUpperCase()}</span>
       </div>
 
       <article className="vs-duel-header-card">
@@ -155,10 +134,12 @@ export function CrystalDuelCard({
   player,
   club,
   side,
+  rating,
 }: {
   player: MatchDuelPlayer
   club: ClubProfile
   side: 'home' | 'away'
+  rating: number
 }) {
   const uid = useId().replace(/:/g, '')
   const shellGradId = `crystal-shell-${side}-${uid}`
@@ -166,6 +147,7 @@ export function CrystalDuelCard({
   const ribbonGradId = `crystal-ribbon-${side}-${uid}`
   const accentTop = side === 'home' ? '#0EA652' : '#17449B'
   const accentSecondary = side === 'home' ? '#F27D16' : '#38BDF8'
+  const ratingTier = getDemoRatingTier(rating)
 
   const cardInner = (
     <article className={`crystal-fc-card is-${side}`}>
@@ -251,9 +233,8 @@ export function CrystalDuelCard({
 
       {/* Layer 3: Top-left rating, position, shirt number, flag & club mini-crest */}
       <div className="crystal-fc-meta">
-        <span className="crystal-fc-rating tabular-nums">{player.rating}</span>
+        <span className={`crystal-fc-rating is-${ratingTier} tabular-nums`}>{rating.toFixed(1)}</span>
         <span className="crystal-fc-pos">{player.position}</span>
-        <span className="crystal-fc-num tabular-nums">N°{player.shirtNumber}</span>
         <IvorianFlag width={15} height={10} />
         <div className="crystal-fc-club-mini">
           <ClubCrestBadge club={club} size={16} asecSubtitle="MIMOSAS" />
@@ -309,41 +290,41 @@ export function CrystalDuelCard({
   return cardInner
 }
 
+function getDemoPortraitForPosition(position: string): string {
+  const normalized = position.toUpperCase()
+  if (normalized === 'GB') return '/players/demo-goalkeeper.png'
+  if (['DC', 'DG', 'DD'].includes(normalized)) return '/players/demo-defender.png'
+  if (['MC', 'MDC', 'MOC', 'MG', 'MD'].includes(normalized)) return '/players/demo-midfielder.png'
+  return '/players/demo-forward.png'
+}
+
 function PitchCrystalToken({
   player,
-  club,
   side,
+  rating,
 }: {
   player: MatchStarter
-  club: ClubProfile
   side: 'home' | 'away'
+  rating: number
 }) {
+  const hasPlayerPhoto = Boolean(player.portraitUrl)
+  const portraitUrl = player.portraitUrl ?? getDemoPortraitForPosition(player.position)
+  const ratingTier = getDemoRatingTier(rating)
+  const accessibilityLabel = `${player.fullName}, ${player.position}, note de démonstration ${rating.toFixed(1)} sur 10${hasPlayerPhoto ? '' : ', portrait fictif de démonstration'}`
   const tokenContent = (
-    <div
-      className={`pitch-player-token is-${side}`}
-      title={`${player.fullName} • ${player.position} • N°${player.number} • Note ${player.rating}`}
-    >
+    <div className={`pitch-player-token is-${side}`} title={accessibilityLabel}>
       <div className="pitch-token-crystal">
-        <span className="pitch-token-num tabular-nums">{player.number}</span>
-        <span className={`pitch-token-rating is-${side} tabular-nums`}>{player.rating}</span>
-        <div className="pitch-token-avatar">
-          {player.portraitUrl ? (
-            <img src={player.portraitUrl} alt={player.shortName} referrerPolicy="no-referrer" />
-          ) : (
-            <span
-              className="pitch-token-initials"
-              style={{
-                background:
-                  side === 'home'
-                    ? 'linear-gradient(145deg, rgba(14,166,82,0.16), rgba(242,125,22,0.22))'
-                    : 'linear-gradient(145deg, rgba(20,61,141,0.16), rgba(56,189,248,0.2))',
-                color: side === 'home' ? '#0C522B' : '#143D8D',
-              }}
-            >
-              {getInitials(player.shortName)}
-            </span>
-          )}
-        </div>
+        <img
+          className="pitch-token-photo"
+          src={portraitUrl}
+          alt={hasPlayerPhoto ? player.shortName : `Portrait fictif de démonstration de ${player.fullName}`}
+          loading="lazy"
+          decoding="async"
+        />
+        <span className="pitch-token-photo-shade" aria-hidden="true" />
+        <span className={`pitch-token-rating is-${ratingTier} tabular-nums`} aria-label={`Note ${rating.toFixed(1)} sur 10`}>
+          {rating.toFixed(1)}
+        </span>
         <span className="pitch-token-pos">{player.position}</span>
       </div>
       <span className="pitch-token-name">{player.shortName}</span>
@@ -357,7 +338,7 @@ function PitchCrystalToken({
         params={{ playerSlug: player.playerSlug }}
         className="pitch-player-anchor"
         style={{ left: `${player.x}%`, top: `${player.y}%` }}
-        aria-label={`${player.fullName}, ${player.position}, numéro ${player.number}`}
+        aria-label={accessibilityLabel}
       >
         {tokenContent}
       </Link>
@@ -368,7 +349,7 @@ function PitchCrystalToken({
     <div
       className="pitch-player-anchor"
       style={{ left: `${player.x}%`, top: `${player.y}%` }}
-      aria-label={`${player.fullName}, ${player.position}, numéro ${player.number}`}
+      aria-label={accessibilityLabel}
     >
       {tokenContent}
     </div>
@@ -381,12 +362,14 @@ export function TacticalPitchVS({
   homeDisplayName,
   awayDisplayName,
   lineup,
+  performance,
 }: {
   homeClub: ClubProfile
   awayClub: ClubProfile
   homeDisplayName?: string
   awayDisplayName?: string
   lineup: MatchLineupData
+  performance: MatchDemoPerformance
 }) {
   const homeTitle = (homeDisplayName ?? homeClub.name).toUpperCase()
   const awayTitle = (awayDisplayName ?? awayClub.name).toUpperCase()
@@ -440,11 +423,21 @@ export function TacticalPitchVS({
           </svg>
 
           {lineup.homeStarters.map((player) => (
-            <PitchCrystalToken key={player.id} player={player} club={homeClub} side="home" />
+            <PitchCrystalToken
+              key={player.id}
+              player={player}
+              side="home"
+              rating={performance.playersById[player.id]?.rating ?? 7}
+            />
           ))}
 
           {lineup.awayStarters.map((player) => (
-            <PitchCrystalToken key={player.id} player={player} club={awayClub} side="away" />
+            <PitchCrystalToken
+              key={player.id}
+              player={player}
+              side="away"
+              rating={performance.playersById[player.id]?.rating ?? 7}
+            />
           ))}
         </div>
 

@@ -49,13 +49,13 @@ export function SiteShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="site-header">
-        <div className="header-inner">
+      <header className={`site-header${isMatchDetail ? ' is-match-detail' : ''}`}>
+        <div className={`header-inner${isMatchDetail ? ' is-match-detail' : ''}`}>
           <div className="header-left-group">
             {isMatchDetail ? (
               <Link
                 to="/matchs"
-                className="mobile-menu-trigger"
+                className="mobile-menu-trigger match-header-back"
                 aria-label="Retour aux matchs"
               >
                 <ArrowLeft size={20} />
@@ -72,7 +72,12 @@ export function SiteShell({ children }: { children: ReactNode }) {
               </button>
             )}
 
-            <Link to="/" className="brand-lockup" aria-label="ONZE CI — Accueil" onClick={() => setDrawerOpen(false)}>
+            <Link
+              to="/"
+              className={`brand-lockup${isMatchDetail ? ' match-brand-lockup' : ''}`}
+              aria-label="ONZE CI — Accueil"
+              onClick={() => setDrawerOpen(false)}
+            >
               <OnzeLogoLockup />
             </Link>
           </div>
@@ -105,21 +110,25 @@ export function SiteShell({ children }: { children: ReactNode }) {
               </button>
             </form>
 
-            <PWAInstallButton compact />
+            {!isMatchDetail && <PWAInstallButton compact />}
 
-            <Link to="/matchs/$matchId" params={{ matchId: 'asec-afad-j12' }} className="live-nav-pill" title="Match en direct">
-              <span className="dot" aria-hidden="true" />
-              <span>EN DIRECT - 67e&apos;</span>
-            </Link>
+            {!isMatchDetail && (
+              <Link to="/matchs/$matchId" params={{ matchId: 'asec-afad-j12' }} className="live-nav-pill" title="Match en direct">
+                <span className="dot" aria-hidden="true" />
+                <span>EN DIRECT - 67e&apos;</span>
+              </Link>
+            )}
 
-            <Link
-              to="/recherche"
-              search={{ q: '' }}
-              className="mobile-icon-circle"
-              aria-label="Recherche"
-            >
-              <Search size={17} />
-            </Link>
+            {isMatchDetail && (
+              <Link
+                to="/recherche"
+                search={{ q: '' }}
+                className="mobile-icon-circle match-search-trigger"
+                aria-label="Recherche"
+              >
+                <Search size={17} />
+              </Link>
+            )}
 
             <Link to="/administration" className="header-account-btn" aria-label="Espace administration" title="Espace administration">
               <User size={17} />
@@ -127,7 +136,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        <div className="league-substrip">
+        <div className={`league-substrip${isMatchDetail ? ' match-detail-substrip' : ''}`}>
           <div className="league-substrip-inner">
             <span className="league-substrip-center">
               <Trophy size={13} />
