@@ -1,0 +1,65 @@
+import { Link, useRouterState } from '@tanstack/react-router'
+import { Activity, ArrowUpRight, CalendarDays, ClipboardList, Home, Search, Shield, Sparkles, Users } from 'lucide-react'
+import type { ReactNode } from 'react'
+
+const sections = [
+  { to: '/', label: 'Accueil', icon: Home },
+  { to: '/matchs', label: 'Matchs', icon: Activity },
+  { to: '/competition', label: 'Compétition', icon: CalendarDays },
+  { to: '/clubs', label: 'Clubs', icon: Shield },
+  { to: '/joueurs', label: 'Joueurs', icon: Users },
+  { to: '/cartes', label: 'Cartes', icon: Sparkles },
+] as const
+
+export function SiteShell({ children }: { children: ReactNode }) {
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="site-header">
+        <div className="header-inner">
+          <Link to="/" className="brand-lockup" aria-label="ONZE CI, accueil">
+            <span className="brand-word">ONZE<span>CI</span></span>
+            <span className="brand-caption">Le football autrement.</span>
+          </Link>
+          <nav className="desktop-nav" aria-label="Navigation principale">
+            {sections.map(({ to, label }) => (
+              <Link key={to} to={to} className="nav-link" activeProps={{ className: 'nav-link is-active' }} activeOptions={{ exact: to === '/' }}>
+                {label}
+              </Link>
+            ))}
+          </nav>
+          <div className="header-actions">
+            <form action="/recherche" method="get" role="search" className="search-form">
+              <Search aria-hidden="true" size={17} />
+              <label className="sr-only" htmlFor="site-search">Rechercher sur ONZE CI</label>
+              <input id="site-search" name="q" type="search" placeholder="Rechercher" />
+              <button type="submit" aria-label="Lancer la recherche"><ArrowUpRight aria-hidden="true" size={16} /></button>
+            </form>
+            <Link to="/administration" className="admin-link"><ClipboardList aria-hidden="true" size={16} /><span>Espace admin</span></Link>
+          </div>
+        </div>
+      </header>
+
+      <main className="site-main">{children}</main>
+
+      <footer className="site-footer">
+        <p className="brand-word footer-brand">ONZE<span>CI</span></p>
+        <p>Plateforme indépendante consacrée au football ivoirien.</p>
+        <p className="footer-note">ONZE CI n&apos;est pas un organisme officiel ni un partenaire de la FIF.</p>
+      </footer>
+
+      <nav className="mobile-nav" aria-label="Navigation mobile">
+        {sections.slice(0, 5).map(({ to, label, icon: Icon }) => {
+          const active = to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`)
+          return (
+            <Link key={to} to={to} aria-current={active ? 'page' : undefined} className={`mobile-nav-item${active ? ' is-active' : ''}`}>
+              <Icon aria-hidden="true" size={19} strokeWidth={active ? 2.4 : 1.8} />
+              <span>{label}</span>
+            </Link>
+          )
+        })}
+      </nav>
+    </div>
+  )
+}
