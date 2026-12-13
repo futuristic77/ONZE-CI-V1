@@ -15,9 +15,11 @@ function SearchPage() {
   return (
     <div className="search-results">
       <SectionPage
+        variant="search"
+        query={q}
         eyebrow="RECHERCHE"
-        title={q ? `« ${q} »` : 'Rechercher.'}
-        description="La recherche est prête à être reliée aux clubs, joueurs et matchs du référentiel Supabase."
+        title={q ? `« ${q} »` : 'À découvrir.'}
+        description="Parcourez les clubs et profils joueurs de notre univers de démonstration."
         nextSteps={['Clubs', 'Joueurs', 'Matchs']}
       />
     </div>

@@ -60,6 +60,17 @@ export function HomeDashboard() {
         <div className="club-cards">{clubs.map((club, index) => <Link to="/clubs" className="club-card" key={club.name}><div className={`club-card-art ${club.tone}`}><span className={`club-crest ${club.tone}`}>{club.initials}</span><span className="club-index">0{index + 1}</span></div><strong>{club.name}</strong><span>{club.city}</span></Link>)}</div>
       </section>
 
+      <section className="home-editorial-grid" aria-label="Actualités et joueurs à suivre">
+        <article className="home-editorial-panel">
+          <div className="panel-heading"><div><p className="eyebrow">LE MAGAZINE ONZE CI</p><h2>Actualités & éditorial</h2></div><Link to="/matchs" className="panel-link">Toute l’actualité <ChevronRight size={15} /></Link></div>
+          <Link to="/matchs" className="home-story-card"><img src="/onze-match-hero.png" alt="Joueur célébrant un but dans un stade ivoirien" loading="lazy" /><span>À LA UNE · DONNÉES FICTIVES</span><strong>ASEC et AFAD se livrent un duel spectaculaire</strong><small>Lecture · 3 min</small></Link>
+        </article>
+        <article className="home-editorial-panel">
+          <div className="panel-heading"><div><p className="eyebrow">COLLECTION 2026/27</p><h2>Joueur à suivre</h2></div><Link to="/joueurs" className="panel-link">Tous les joueurs <ChevronRight size={15} /></Link></div>
+          <Link to="/joueurs/$playerSlug" params={{ playerSlug: 'koffi-yao' }} className="home-player-card"><img src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/1797114439300-nxfj2TkGHxhRzkpgEv4FUmBOJ3kZeF.jpg" alt="Carte de démonstration ONZE CI du milieu Koffi Yao" loading="lazy" /><span><small>ASEC MIMOSAS · MILIEU</small><strong>Koffi Yao</strong><em>93 <small>/ 100</small></em></span><ArrowRight size={17} /></Link>
+        </article>
+      </section>
+
       <section className="demo-disclaimer"><Medal size={18} /><p><strong>Aperçu de démonstration.</strong> Les résultats, clubs, horaires et statistiques affichés sont fictifs et ne représentent pas des résultats officiels.</p></section>
     </div>
   )

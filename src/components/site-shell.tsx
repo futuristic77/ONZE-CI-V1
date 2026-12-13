@@ -6,11 +6,13 @@ const sections = [
   { to: '/', label: 'Accueil', icon: Home },
   { to: '/matchs', label: 'Matchs', icon: Activity },
   { to: '/competition', label: 'Classement', icon: Trophy },
+  { to: '/joueurs', label: 'Joueurs', icon: Activity },
   { to: '/clubs', label: 'Clubs', icon: Shield },
+  { to: '/cartes', label: 'Cartes', icon: ClipboardList },
   { to: '/recherche', label: 'Recherche', icon: Search },
 ] as const
 
-const mobileSections = sections.filter(({ to }) => to !== '/recherche')
+const mobileSections = sections.filter(({ to }) => to !== '/recherche' && to !== '/cartes')
 
 export function SiteShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname })

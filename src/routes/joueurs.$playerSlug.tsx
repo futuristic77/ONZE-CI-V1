@@ -3,5 +3,5 @@ import { SectionPage } from '@/components/section-page'
 
 export const Route = createFileRoute('/joueurs/$playerSlug')({
   head: () => ({ meta: [{ title: 'Profil joueur — ONZE CI' }] }),
-  component: () => <SectionPage eyebrow="PROFIL JOUEUR" title="Joueur." description="Cette route reliera le profil, les appartenances aux clubs, les statistiques et les cartes du joueur." nextSteps={['Club et saison', 'Statistiques', 'Carte joueur']} />,
+  component: () => <SectionPage variant="player" eyebrow="PROFIL JOUEUR" title="Le profil d’un talent." description="Statistiques, carrière et collection ONZE CI du joueur de la saison." nextSteps={['Club et saison', 'Statistiques', 'Carte joueur']} />,
 })
