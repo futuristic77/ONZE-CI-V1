@@ -4603,6 +4603,222 @@ select:focus-visible {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
+/* Effectif club : lignes compactes, sans ombres répétées ni grandes images */
+.club-squad-panel {
+  min-width: 0;
+}
+
+.club-squad-list {
+  min-width: 0;
+  margin-top: 14px;
+}
+
+.club-squad-filters {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 0 0 10px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.club-squad-filters::-webkit-scrollbar {
+  display: none;
+}
+
+.club-squad-filter {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--panel-border-color, rgba(20, 23, 21, 0.08));
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted-foreground);
+  font: 600 11px/1 var(--font-sans);
+  cursor: pointer;
+}
+
+.club-squad-filter.is-active {
+  border-color: var(--green);
+  background: var(--green);
+  color: var(--white);
+}
+
+.club-squad-stat-head,
+.club-player-row {
+  display: grid;
+  grid-template-columns: 24px 32px minmax(0, 1fr) 38px 24px 24px 30px;
+  align-items: center;
+  column-gap: 7px;
+}
+
+.club-squad-stat-head {
+  min-height: 26px;
+  padding: 0 8px;
+  border-bottom: 1px solid rgba(20, 23, 21, 0.1);
+  color: var(--muted-foreground);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.club-squad-stat-head span:first-child {
+  grid-column: 4;
+}
+
+.club-squad-stat-head span:nth-child(2) { grid-column: 5; }
+.club-squad-stat-head span:nth-child(3) { grid-column: 6; }
+.club-squad-stat-head span:nth-child(4) { grid-column: 7; }
+
+.club-squad-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 12px 0 2px;
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.club-squad-group h3 span {
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.club-player-row {
+  min-height: 54px;
+  padding: 5px 8px;
+  border-bottom: 1px solid rgba(20, 23, 21, 0.07);
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.club-player-row:last-child {
+  border-bottom-color: transparent;
+}
+
+.club-player-number {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.club-player-avatar {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--surface-soft);
+  color: var(--green-deep);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.club-player-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+}
+
+.club-player-identity {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.club-player-identity strong {
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.club-player-identity > span {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.club-player-identity i {
+  margin: 0 2px;
+  font-style: normal;
+}
+
+.club-player-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  color: var(--foreground);
+}
+
+.club-player-stat strong {
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.1;
+}
+
+.club-player-stat small {
+  color: var(--muted-foreground);
+  font-size: 8px;
+  line-height: 1;
+}
+
+.club-player-stat .club-player-rating {
+  min-width: 29px;
+  padding: 4px 3px;
+  border-radius: 5px;
+  background: var(--surface-soft);
+  color: var(--foreground);
+  font-size: 11px;
+}
+
+.club-player-stat .club-player-rating.is-high {
+  background: rgba(14, 166, 82, 0.13);
+  color: var(--green-deep);
+}
+
+.club-player-stat .club-player-rating.is-mid {
+  background: rgba(242, 125, 22, 0.12);
+  color: #A95408;
+}
+
+.club-squad-empty {
+  margin: 14px 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+@media (max-width: 390px) {
+  .club-squad-stat-head,
+  .club-player-row {
+    grid-template-columns: 20px 30px minmax(0, 1fr) 34px 20px 20px 26px;
+    column-gap: 5px;
+  }
+
+  .club-player-avatar {
+    width: 30px;
+    height: 30px;
+  }
+
+  .club-player-identity strong {
+    font-size: 11.5px;
+  }
+}
+
 /* Remplaçants & Banc en deux colonnes parallèles */
 .bench-summary-count {
   font-size: 11.5px;
