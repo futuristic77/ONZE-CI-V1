@@ -57,7 +57,16 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
       <section className="player-hero-desktop" aria-labelledby="player-name-heading">
         <div className="player-hero-portrait">
           {player.portraitUrl ? (
-            <img src={player.portraitUrl} alt={player.name} referrerPolicy="no-referrer" />
+            <img
+              src={player.portraitUrl}
+              alt={player.name}
+              width={531}
+              height={540}
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
+              referrerPolicy="no-referrer"
+            />
           ) : (
             <div
               style={{
@@ -230,11 +239,11 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
 
             <div className="season-gallery-3">
               <div className="season-photo-tile">
-                <img src="/onze-match-hero.png" alt="Célébration vs San Pedro" loading="lazy" />
+                <img src="/onze-match-hero.webp" alt="Célébration vs San Pedro" loading="lazy" />
                 <span>Célébration vs San Pedro</span>
               </div>
               <div className="season-photo-tile">
-                <img src="/onze-match-hero.png" alt="Derby d'Abidjan" style={{ objectPosition: 'left center' }} loading="lazy" />
+                <img src="/onze-match-hero.webp" alt="Derby d'Abidjan" style={{ objectPosition: 'left center' }} loading="lazy" />
                 <span>Derby d&apos;Abidjan</span>
               </div>
               <div className="season-photo-tile">

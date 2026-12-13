@@ -150,6 +150,16 @@ export const PLAYER_IMAGE_BASE = '/players/a-diallo.png'
 export const PLAYER_IMAGE_REVEAL = '/players/s-kone.png'
 export const PLAYER_IMAGE_POTM = '/players/koffi-yao.png'
 
+const PLAYER_THUMBNAILS: Record<string, string> = {
+  [PLAYER_IMAGE_BASE]: '/players/thumbs/a-diallo.webp',
+  [PLAYER_IMAGE_REVEAL]: '/players/thumbs/s-kone.webp',
+  [PLAYER_IMAGE_POTM]: '/players/thumbs/koffi-yao.webp',
+}
+
+export function getPlayerThumbnailUrl(portraitUrl: string | null) {
+  return portraitUrl ? PLAYER_THUMBNAILS[portraitUrl] ?? portraitUrl : null
+}
+
 export const CLUBS: ClubProfile[] = [
   {
     id: 'club-asec',
@@ -935,7 +945,7 @@ export const NEWS_ITEMS: NewsItem[] = [
     publishedAgo: 'Il y a 2h',
     readTime: '3 min',
     clubSlug: 'asec-mimosas',
-    imageUrl: '/onze-match-hero.png',
+    imageUrl: '/onze-match-hero.webp',
   },
   {
     id: 'news-revelations',
@@ -945,7 +955,7 @@ export const NEWS_ITEMS: NewsItem[] = [
     publishedAgo: 'Il y a 1 jour',
     readTime: '4 min',
     clubSlug: 'demo-abidjan',
-    imageUrl: '/onze-match-hero.png',
+    imageUrl: '/onze-match-hero.webp',
   },
   {
     id: 'news-koffi-potm',

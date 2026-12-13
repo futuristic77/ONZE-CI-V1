@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { memo, useId } from 'react'
 import type { CardFamily, ClubProfile, PaletteMode } from '@/lib/onze-data'
 import { ClubCrestBadge, IvorianFlag } from '@/components/onze-visuals'
 
@@ -87,7 +87,7 @@ function getCrystalPalette(
   }
 }
 
-export function OnzePlayerCard({
+function OnzePlayerCardView({
   family,
   rating,
   position,
@@ -176,7 +176,7 @@ export function OnzePlayerCard({
 
       {/* Layer 2: Foreground transparent player cutout floating IN FRONT of the crystal backdrop */}
       <div className="crystal-fc-portrait">
-        <img src={imageUrl} alt={`${playerName} — ${club.name}`} referrerPolicy="no-referrer" loading="lazy" />
+        <img src={imageUrl} alt={`${playerName} — ${club.name}`} referrerPolicy="no-referrer" loading="lazy" decoding="async" />
       </div>
 
       {/* Layer 3: Top-left rating, position, shirt number, flag & club mini-crest */}
@@ -228,3 +228,5 @@ export function OnzePlayerCard({
     </article>
   )
 }
+
+export const OnzePlayerCard = memo(OnzePlayerCardView)

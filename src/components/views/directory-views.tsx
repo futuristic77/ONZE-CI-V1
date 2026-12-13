@@ -3,7 +3,7 @@ import { ArrowRight, ArrowUpRight, Check, Database, MapPin, Palette, ShieldCheck
 import { useState } from 'react'
 import { ClubCrestBadge, NoteRing } from '@/components/onze-visuals'
 import { CARD_FAMILY_LABELS, OnzePlayerCard } from '@/components/player-card'
-import { CLUBS, FIXTURES, PLAYERS, getClubBySlug, isSupabaseConfigured, type PaletteMode } from '@/lib/onze-data'
+import { CLUBS, FIXTURES, PLAYERS, getClubBySlug, getPlayerThumbnailUrl, isSupabaseConfigured, type PaletteMode } from '@/lib/onze-data'
 
 export function ClubsDirectoryView() {
   const [cityFilter, setCityFilter] = useState<'all' | 'abidjan' | 'regions'>('all')
@@ -81,7 +81,16 @@ export function PlayersDirectoryView() {
     <div className="page-shell" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <section className="player-hero-desktop">
         <div className="player-hero-portrait">
-          <img src={spotlight.portraitUrl ?? ''} alt={spotlight.name} referrerPolicy="no-referrer" />
+          <img
+            src={spotlight.portraitUrl ?? ''}
+            alt={spotlight.name}
+            width={531}
+            height={540}
+            loading="eager"
+            fetchPriority="high"
+            decoding="async"
+            referrerPolicy="no-referrer"
+          />
         </div>
         <div className="player-hero-bio">
           <span className="section-kicker">JOUEUR À SUIVRE · {spotlightClub.name.toUpperCase()}</span>
@@ -133,7 +142,15 @@ export function PlayersDirectoryView() {
               >
                 <div className="squad-mini-avatar" style={{ margin: 0, width: 48, height: 48 }}>
                   {player.portraitUrl ? (
-                    <img src={player.portraitUrl} alt={player.name} referrerPolicy="no-referrer" />
+                    <img
+                      src={getPlayerThumbnailUrl(player.portraitUrl) ?? player.portraitUrl}
+                      alt={player.name}
+                      width={120}
+                      height={122}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                    />
                   ) : (
                     <span>
                       {player.firstName[0]}
@@ -289,7 +306,19 @@ export function SearchResultsView({ query }: { query: string }) {
           {playerResults.map((p) => (
             <Link key={p.id} to="/joueurs/$playerSlug" params={{ playerSlug: p.slug }} className="editorial-mini-card" style={{ gridTemplateColumns: '44px minmax(0, 1fr) auto' }}>
               <div className="squad-mini-avatar" style={{ margin: 0, width: 38, height: 38 }}>
-                {p.portraitUrl ? <img src={p.portraitUrl} alt={p.name} referrerPolicy="no-referrer" /> : <Users size={16} />}
+                {p.portraitUrl ? (
+                  <img
+                    src={getPlayerThumbnailUrl(p.portraitUrl) ?? p.portraitUrl}
+                    alt={p.name}
+                    width={120}
+                    height={122}
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <Users size={16} />
+                )}
               </div>
               <div style={{ minWidth: 0 }}>
                 <h4>{p.name}</h4>

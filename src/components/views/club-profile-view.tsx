@@ -9,7 +9,7 @@ import {
   MiniSparkline,
 } from '@/components/onze-visuals'
 import { OnzePlayerCard } from '@/components/player-card'
-import { CLUBS, FIXTURES, NEWS_ITEMS, PLAYERS, getClubBySlug } from '@/lib/onze-data'
+import { CLUBS, FIXTURES, NEWS_ITEMS, PLAYERS, getClubBySlug, getPlayerThumbnailUrl } from '@/lib/onze-data'
 
 type ClubTab = 'overview' | 'squad' | 'stats' | 'matches' | 'history' | 'cards'
 
@@ -186,7 +186,15 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
               >
                 <div className="squad-mini-avatar" style={{ margin: 0, width: 48, height: 48 }}>
                   {p.portraitUrl ? (
-                    <img src={p.portraitUrl} alt={p.name} referrerPolicy="no-referrer" />
+                    <img
+                      src={getPlayerThumbnailUrl(p.portraitUrl) ?? p.portraitUrl}
+                      alt={p.name}
+                      width={120}
+                      height={122}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                    />
                   ) : (
                     <span>
                       {p.firstName[0]}
@@ -281,7 +289,15 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
                     </span>
                     <IvorianFlag width={16} height={11} />
                   </div>
-                  <img src={featuredPlayer.portraitUrl ?? ''} alt={featuredPlayer.name} referrerPolicy="no-referrer" />
+                  <img
+                    src={featuredPlayer.portraitUrl ?? ''}
+                    alt={featuredPlayer.name}
+                    width={531}
+                    height={540}
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                  />
                   <div style={{ marginTop: 8 }}>
                     <strong style={{ display: 'block', fontSize: 12, textTransform: 'uppercase' }}>{featuredPlayer.name}</strong>
                     <span style={{ fontSize: 10.5, color: '#5C645E' }}>
@@ -299,7 +315,15 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
                       </div>
                       <div className="squad-mini-avatar">
                         {p.portraitUrl ? (
-                          <img src={p.portraitUrl} alt={p.name} referrerPolicy="no-referrer" />
+                          <img
+                      src={getPlayerThumbnailUrl(p.portraitUrl) ?? p.portraitUrl}
+                      alt={p.name}
+                      width={120}
+                      height={122}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                    />
                         ) : (
                           <span>
                             {p.firstName[0]}
