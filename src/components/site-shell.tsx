@@ -122,13 +122,6 @@ export function SiteShell({ children }: { children: ReactNode }) {
 
             {!isMatchDetail && <PWAInstallButton compact />}
 
-            {!isMatchDetail && (
-              <Link to="/matchs/$matchId" params={{ matchId: 'asec-afad-j12' }} className="live-nav-pill" title="Match en direct">
-                <span className="dot" aria-hidden="true" />
-                <span>EN DIRECT - 67e&apos;</span>
-              </Link>
-            )}
-
             {isMatchDetail && (
               <Link
                 to="/recherche"

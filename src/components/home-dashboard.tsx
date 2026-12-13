@@ -21,15 +21,12 @@ export function HomeDashboard() {
   return (
     <div className="page-shell">
       {/* SCREEN 1 HERO BANNER (1000103111.jpg) */}
-      <section className="home-hero-banner" aria-labelledby="home-hero-heading">
+      <section className="home-hero-banner" aria-label="À la une">
         <div className="home-hero-content">
           <div className="home-hero-badges">
             <span className="hero-badge-green">À LA UNE</span>
             <span className="hero-badge-amber">DIRECT - LIGUE 1 LONACI</span>
           </div>
-          <h1 id="home-hero-heading">
-            Le football ivoirien, en direct
-          </h1>
           <p>
             Suivez en exclusivité toute l&apos;actualité, les matchs en direct, les coulisses et
             l&apos;évolution du football ivoirien.
