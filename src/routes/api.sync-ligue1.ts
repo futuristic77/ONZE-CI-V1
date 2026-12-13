@@ -77,12 +77,14 @@ export const Route = createFileRoute('/api/sync-ligue1')({
         }
         const options = body as Record<string, unknown>
         if (
-          Object.keys(options).some((key) => key !== 'dryRun')
+          Object.keys(options).some((key) => key !== 'dryRun' && key !== 'season')
           || (options.dryRun !== undefined && typeof options.dryRun !== 'boolean')
+          || (options.season !== undefined && options.season !== 2024 && options.season !== 2026)
         ) {
-          return json({ error: 'Seul le paramètre dryRun est autorisé.' }, 400)
+          return json({ error: 'Seuls les paramètres dryRun et season (2024 ou 2026) sont autorisés.' }, 400)
         }
         const dryRun = options.dryRun !== false
+        const season = typeof options.season === 'number' ? options.season : 2026
 
         const apiKey = process.env.API_FOOTBALL_KEY ?? ''
         const supabaseUrl = process.env.SUPABASE_URL ?? ''
@@ -116,6 +118,7 @@ export const Route = createFileRoute('/api/sync-ligue1')({
               'content-type': 'application/json',
               'x-api-football-key': apiKey,
               'x-onze-sync-dry-run': String(dryRun),
+              'x-onze-sync-season': String(season),
             },
             body: '{}',
             signal: AbortSignal.timeout(SYNC_FUNCTION_TIMEOUT_MS),

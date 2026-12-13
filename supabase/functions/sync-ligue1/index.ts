@@ -4,7 +4,8 @@ const API_BASE = "https://v3.football.api-sports.io";
 const PROVIDER = "api-football";
 const EXPECTED_LEAGUE_ID = 386;
 const EXPECTED_LEAGUE_NAME = "ligue 1";
-const EXPECTED_SEASON = 2026;
+const DEFAULT_SEASON = 2026;
+const SUPPORTED_SEASONS = new Set([2024, 2026]);
 const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_API_REQUESTS = 45;
 const MAX_PAGES_PER_RESOURCE = 30;
@@ -192,11 +193,12 @@ function withoutRows<T extends { rows: Json[] }>(report: T) {
 
 async function probePagedEndpoint(
   endpoint: string,
+  season: number,
   apiKey: string,
   beforeRequest: () => void,
   coverage: unknown,
 ) {
-  const pagedPath = `${endpoint}?league=${EXPECTED_LEAGUE_ID}&season=${EXPECTED_SEASON}`;
+  const pagedPath = `${endpoint}?league=${EXPECTED_LEAGUE_ID}&season=${season}`;
   try {
     const rows = await apiGetAllPages(pagedPath, apiKey, beforeRequest);
     return {
@@ -237,6 +239,12 @@ function splitIntoBatches<T>(rows: T[], batchSize: number): T[][] {
 
 Deno.serve(async (request) => {
   if (request.method !== "POST") return json({ error: "Méthode POST requise." }, 405);
+
+  const requestedSeason = Number(request.headers.get("x-onze-sync-season") ?? DEFAULT_SEASON);
+  if (!SUPPORTED_SEASONS.has(requestedSeason)) {
+    return json({ error: "Saison non prise en charge.", supportedSeasons: [...SUPPORTED_SEASONS] }, 400);
+  }
+  const season = requestedSeason;
 
   const apiKey = request.headers.get("x-api-football-key") ?? "";
   if (!apiKey || apiKey.length > 512 || /\s/.test(apiKey)) {
@@ -296,14 +304,14 @@ Deno.serve(async (request) => {
         ? leagueEntry.seasons.filter(isObject)
         : [];
       const selectedSeason = seasons.find((item) =>
-        item.year === EXPECTED_SEASON && item.current === true
+        item.year === season && (season !== DEFAULT_SEASON || item.current === true)
       );
       if (!selectedSeason) {
         return json({
           ok: false,
           dryRun: true,
           writesPerformed: false,
-          error: "La saison 2026 n’apparaît pas dans le catalogue API-Football.",
+          error: `La saison ${season} n’apparaît pas dans le catalogue API-Football.`,
         }, 502);
       }
 
@@ -312,7 +320,7 @@ Deno.serve(async (request) => {
       beforeApiRequest();
       try {
         seasonProbe = await apiGet(
-          `/leagues?id=${EXPECTED_LEAGUE_ID}&season=${EXPECTED_SEASON}`,
+          `/leagues?id=${EXPECTED_LEAGUE_ID}&season=${season}`,
           apiKey,
         );
       } catch (error) {
@@ -333,23 +341,100 @@ Deno.serve(async (request) => {
       if (dryRun) {
         const declaredCoverage = asObject(leagueEntry.coverage);
         const [teamsReport, fixturesReport, standingsReport] = await Promise.all([
-          probePagedEndpoint("/teams", apiKey, beforeApiRequest, null),
-          probePagedEndpoint("/fixtures", apiKey, beforeApiRequest, declaredCoverage.fixtures),
-          probePagedEndpoint("/standings", apiKey, beforeApiRequest, declaredCoverage.standings),
+          probePagedEndpoint("/teams", season, apiKey, beforeApiRequest, null),
+          probePagedEndpoint("/fixtures", season, apiKey, beforeApiRequest, declaredCoverage.fixtures),
+          probePagedEndpoint("/standings", season, apiKey, beforeApiRequest, declaredCoverage.standings),
         ]);
-        const teamsAvailability = withoutRows(teamsReport);
         const fixtureRows = fixturesReport.rows;
-        const fixturesAvailability = withoutRows(fixturesReport);
-        const standingsAvailability = withoutRows(standingsReport);
+        const teamIds = teamsReport.rows.map((item) => asNumber(asObject(item.team).id)).filter((id) => id > 0);
+        const fixtureIds = fixtureRows.map((item) => asNumber(asObject(item.fixture).id)).filter((id) => id > 0);
+        const standingEntries = standingsReport.rows.flatMap((item) => {
+          const leagueData = asObject(item.league);
+          const groups = Array.isArray(leagueData.standings) ? leagueData.standings : [];
+          return groups.flatMap((group) => Array.isArray(group) ? group.filter(isObject) : []);
+        });
+        const standingIds = standingEntries.map((item) => asNumber(asObject(item.team).id)).filter((id) => id > 0);
+        const countDuplicates = (values: number[]) => values.length - new Set(values).size;
+        const teamIdSet = new Set(teamIds);
+        const missingFixtureTeams = [...new Set(fixtureRows.flatMap((item) => {
+          const teams = asObject(item.teams);
+          return [asNumber(asObject(teams.home).id), asNumber(asObject(teams.away).id)]
+            .filter((id) => id > 0 && !teamIdSet.has(id));
+        }))];
+        const missingStandingTeams = [...new Set(standingEntries.map((item) => asNumber(asObject(item.team).id))
+          .filter((id) => id > 0 && !teamIdSet.has(id)))];
+        const malformedTeams = teamsReport.rows.filter((item) => {
+          const team = asObject(item.team);
+          return asNumber(team.id) < 1 || typeof team.name !== "string" || !team.name.trim();
+        }).length;
+        const malformedFixtures = fixtureRows.filter((item) => {
+          const fixture = asObject(item.fixture);
+          const leagueData = asObject(item.league);
+          const teams = asObject(item.teams);
+          return asNumber(fixture.id) < 1
+            || asNumber(leagueData.id) !== EXPECTED_LEAGUE_ID
+            || asNumber(leagueData.season) !== season
+            || asNumber(asObject(teams.home).id) < 1
+            || asNumber(asObject(teams.away).id) < 1
+            || typeof asObject(fixture.status).short !== "string";
+        }).length;
+        const malformedStandings = standingEntries.filter((item) => {
+          const team = asObject(item.team);
+          return asNumber(team.id) < 1 || typeof team.name !== "string" || !team.name.trim()
+            || asNumber(item.rank) < 1;
+        }).length;
+        const [existingCompetition, existingTeams, existingFixtures, existingStandings] = await Promise.all([
+          supabase.from("football_competitions").select("id", { count: "exact", head: true })
+            .eq("provider", PROVIDER).eq("provider_league_id", EXPECTED_LEAGUE_ID).eq("season", season),
+          teamIds.length ? supabase.from("football_teams").select("provider_team_id")
+            .eq("provider", PROVIDER).in("provider_team_id", [...new Set(teamIds)])
+            : Promise.resolve({ data: [], error: null }),
+          fixtureIds.length ? supabase.from("football_fixtures").select("provider_fixture_id")
+            .eq("provider", PROVIDER).in("provider_fixture_id", [...new Set(fixtureIds)])
+            : Promise.resolve({ data: [], error: null }),
+          standingIds.length ? supabase.from("football_standings").select("group_name,team_api_id")
+            .eq("provider", PROVIDER).eq("provider_league_id", EXPECTED_LEAGUE_ID).eq("season", season)
+            .in("team_api_id", [...new Set(standingIds)])
+            : Promise.resolve({ data: [], error: null }),
+        ]);
+        const existingReadError = existingCompetition.error ?? existingTeams.error
+          ?? existingFixtures.error ?? existingStandings.error;
+        if (existingReadError) throw new Error("Impossible de vérifier l’état Supabase en lecture seule.");
         const completedResults = fixtureRows.filter((item) => {
           const goals = asObject(item.goals);
-          const fixture = asObject(item.fixture);
-          const status = asObject(fixture.status);
+          const status = asObject(asObject(item.fixture).status);
           return goals.home !== null && goals.home !== undefined
             && goals.away !== null && goals.away !== undefined
             && typeof status.short === "string"
             && ["FT", "AET", "PEN"].includes(status.short);
         }).length;
+        const integrity = {
+          duplicates: {
+            teams: countDuplicates(teamIds),
+            fixtures: countDuplicates(fixtureIds),
+            standings: countDuplicates(standingIds),
+          },
+          missingRelations: { fixtureTeamIds: missingFixtureTeams, standingTeamIds: missingStandingTeams },
+          malformedRows: { teams: malformedTeams, fixtures: malformedFixtures, standings: malformedStandings },
+          existing: {
+            competition: existingCompetition.count ?? 0,
+            teamsMatchingProviderIds: existingTeams.data?.length ?? 0,
+            fixturesMatchingProviderIds: existingFixtures.data?.length ?? 0,
+            standingsMatchingTeamIds: existingStandings.data?.length ?? 0,
+          },
+          planned: {
+            competition: existingCompetition.count ? 0 : 1,
+            teams: Math.max(0, new Set(teamIds).size - (existingTeams.data?.length ?? 0)),
+            fixtures: Math.max(0, new Set(fixtureIds).size - (existingFixtures.data?.length ?? 0)),
+            standings: Math.max(0, standingEntries.length - (existingStandings.data?.length ?? 0)),
+          },
+        };
+        const integrityOk = Object.values(integrity.duplicates).every((count) => count === 0)
+          && missingFixtureTeams.length === 0 && missingStandingTeams.length === 0
+          && malformedTeams === 0 && malformedFixtures === 0 && malformedStandings === 0;
+        const teamsAvailability = { ...withoutRows(teamsReport), databaseMatches: integrity.existing.teamsMatchingProviderIds };
+        const fixturesAvailability = { ...withoutRows(fixturesReport), databaseMatches: integrity.existing.fixturesMatchingProviderIds };
+        const standingsAvailability = { ...withoutRows(standingsReport), databaseMatches: integrity.existing.standingsMatchingTeamIds };
         const resultsReport = {
           endpoint: `Dérivé de ${fixturesReport.endpoint}`,
           status: fixturesReport.status === "provider_restricted"
@@ -362,13 +447,11 @@ Deno.serve(async (request) => {
           httpStatus: fixturesReport.httpStatus,
           records: completedResults,
           declaredCoverage: fixturesReport.declaredCoverage,
-          error: completedResults > 0
-            ? null
-            : "Aucun résultat final avec scores n’a été retourné.",
+          error: completedResults > 0 ? null : "Aucun résultat final avec scores n’a été retourné.",
         };
         const reports = {
           season: {
-            endpoint: `GET /leagues?id=${EXPECTED_LEAGUE_ID}&season=${EXPECTED_SEASON}`,
+            endpoint: `GET /leagues?id=${EXPECTED_LEAGUE_ID}&season=${season}`,
             status: seasonStatus,
             httpStatus: seasonProbeError?.httpStatus ?? asNumber(seasonProbe?._httpStatus, 200),
             records: seasonEntries.length,
@@ -381,13 +464,13 @@ Deno.serve(async (request) => {
         };
         const restrictions = Object.entries(reports)
           .filter(([, report]) => report.status === "provider_restricted")
-          .map(([name, report]) => ({ dataset: name, endpoint: report.endpoint, season: EXPECTED_SEASON, error: report.error }));
+          .map(([name, report]) => ({ dataset: name, endpoint: report.endpoint, season: season, error: report.error }));
         const unavailable = Object.values(reports).some((report) =>
           report.status === "unavailable" || report.status === "incomplete"
         );
         const outcome = restrictions.length > 0
           ? "provider_restricted"
-          : unavailable || seasonStatus !== "available"
+          : unavailable || seasonStatus !== "available" || !integrityOk
           ? "incomplete"
           : "ready";
 
@@ -401,9 +484,11 @@ Deno.serve(async (request) => {
             country: String(country.name),
             leagueId: EXPECTED_LEAGUE_ID,
           },
-          season: EXPECTED_SEASON,
+          season: season,
           seasonListedInCatalog: true,
           availability: reports,
+          integrity,
+          integrityOk,
           restrictions,
           requestsMade,
         }, outcome === "provider_restricted" ? 503 : 200);
@@ -416,9 +501,9 @@ Deno.serve(async (request) => {
           dryRun: false,
           writesPerformed: false,
           outcome: seasonStatus,
-          error: seasonProbeError?.message ?? "La saison 2026 n’est pas accessible via API-Football.",
-          endpoint: `/leagues?id=${EXPECTED_LEAGUE_ID}&season=${EXPECTED_SEASON}`,
-          season: EXPECTED_SEASON,
+          error: seasonProbeError?.message ?? `La saison ${season} n’est pas accessible via API-Football.`,
+          endpoint: `/leagues?id=${EXPECTED_LEAGUE_ID}&season=${season}`,
+          season: season,
           httpStatus: seasonProbeError?.httpStatus ?? asNumber(seasonProbe?._httpStatus, 200),
           requestsMade,
         }, 503);
@@ -455,10 +540,10 @@ Deno.serve(async (request) => {
       ? leagueEntry.seasons.filter(isObject)
       : [];
     const selectedSeason = seasons.find((item) =>
-        item.year === EXPECTED_SEASON && item.current === true
+        item.year === season && (season !== DEFAULT_SEASON || item.current === true)
       );
     if (!selectedSeason || !Number.isSafeInteger(selectedSeason.year)) {
-      throw new Error("La saison 2026 de la Ligue 1 (ID 386) n’est pas confirmée par l’API.");
+      throw new Error(`La saison ${season} de la Ligue 1 (ID 386) n’est pas confirmée par l’API.`);
     }
 
     const leagueId = asNumber(league.id);
@@ -468,7 +553,7 @@ Deno.serve(async (request) => {
     const coverage = asObject(leagueEntry.coverage);
     const fixturesCovered = hasFixtureCoverage(coverage.fixtures);
     const standingsCovered = coverage.standings === true;
-    const playersCovered = coverage.players === true;
+    const playersCovered = season !== 2024 && coverage.players === true;
 
     stage = "récupération des équipes et des données couvertes";
     const teamsPayload = await apiGetAllPages(
@@ -506,20 +591,22 @@ Deno.serve(async (request) => {
       country: String(country.name),
       season,
       logo_url: asNullableString(league.logo),
-      is_current: true,
+      is_current: season === DEFAULT_SEASON && selectedSeason.current === true,
       coverage,
       last_synced_at: now,
       updated_at: now,
     };
 
-    stage = "mise à jour de la saison courante";
-    const { error: previousSeasonError } = await supabase
-      .from("football_competitions")
-      .update({ is_current: false, updated_at: now })
-      .eq("provider", PROVIDER)
-      .eq("provider_league_id", EXPECTED_LEAGUE_ID)
-      .neq("season", season);
-    if (previousSeasonError) throw previousSeasonError;
+    if (season === DEFAULT_SEASON) {
+      stage = "mise à jour de la saison courante";
+      const { error: previousSeasonError } = await supabase
+        .from("football_competitions")
+        .update({ is_current: false, updated_at: now })
+        .eq("provider", PROVIDER)
+        .eq("provider_league_id", EXPECTED_LEAGUE_ID)
+        .neq("season", season);
+      if (previousSeasonError) throw previousSeasonError;
+    }
 
     stage = "enregistrement de la compétition";
     const { error: competitionError } = await supabase
@@ -547,10 +634,14 @@ Deno.serve(async (request) => {
 
     if (teamRows.length) {
       stage = "enregistrement des équipes";
-      const { error } = await supabase.from("football_teams")
-        .upsert(teamRows, { onConflict: "provider,provider_team_id" });
+      const { error, count } = await supabase.from("football_teams")
+        .upsert(teamRows, {
+          onConflict: "provider,provider_team_id",
+          count: "exact",
+          ...(season === 2024 ? { ignoreDuplicates: true } : {}),
+        });
       if (error) throw error;
-      teamsUpserted = teamRows.length;
+      teamsUpserted = count ?? teamRows.length;
     }
 
     const fixtureRows = fixturesPayload.flatMap((item) => {
@@ -715,7 +806,7 @@ Deno.serve(async (request) => {
       standings: { covered: standingsCovered, records: standingsUpserted },
       players: { covered: playersCovered, records: playersUpserted },
     };
-    const isPartial = !fixturesCovered || !standingsCovered || !playersCovered;
+    const isPartial = !fixturesCovered || !standingsCovered || (season === DEFAULT_SEASON && !playersCovered);
     const finalStatus = isPartial ? "partial" : "success";
     const result = {
       competition: competitionRow.name,
@@ -755,7 +846,7 @@ Deno.serve(async (request) => {
     const providerError = error instanceof ApiProviderError ? error : null;
     const restricted = providerError?.kind === "provider_restricted";
     const message = restricted
-      ? `API-Football refuse l’accès au endpoint ${providerError.endpoint ?? stage} pour la saison ${EXPECTED_SEASON}: ${providerError.message}`
+      ? `API-Football refuse l’accès au endpoint ${providerError.endpoint ?? stage} pour la saison ${season}: ${providerError.message}`
       : `Échec pendant ${stage}.`;
     if (runId) {
       await supabase.from("football_sync_runs").update({
@@ -772,7 +863,7 @@ Deno.serve(async (request) => {
     return json({
       ok: false,
       error: restricted ? message : "Synchronisation échouée. Consultez le journal administrateur.",
-      ...(restricted ? { endpoint: providerError?.endpoint, season: EXPECTED_SEASON, httpStatus: providerError?.httpStatus } : {}),
+      ...(restricted ? { endpoint: providerError?.endpoint, season: season, httpStatus: providerError?.httpStatus } : {}),
       requestsMade,
     }, restricted ? 503 : 500);
   }
