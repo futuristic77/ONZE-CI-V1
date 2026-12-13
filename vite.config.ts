@@ -67,5 +67,5 @@ export default defineConfig({
   resolve: {
     alias: { '@': new URL('./src', import.meta.url).pathname },
   },
-  server: { host: '0.0.0.0' },
+  server: { host: '0.0.0.0', port: 3000, allowedHosts: true },
 })
