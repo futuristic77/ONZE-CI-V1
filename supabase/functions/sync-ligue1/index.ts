@@ -29,6 +29,10 @@ function requiredEnv(name: string): string {
   return value;
 }
 
+function redactSecret(message: string, secret: string): string {
+  return secret ? message.split(secret).join("[redacted]") : message;
+}
+
 function isObject(value: unknown): value is Json {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -134,7 +138,7 @@ async function apiGet(path: string, apiKey: string): Promise<Json> {
 
   const messages = providerErrorMessages(body.errors);
   if (!response.ok || messages.length > 0) {
-    const message = messages.join("; ").slice(0, 500) || `HTTP ${response.status}`;
+    const message = redactSecret(messages.join("; ").slice(0, 500) || `HTTP ${response.status}`, apiKey);
     throw new ApiProviderError(response.status, classifyProviderFailure(message), message, path);
   }
   if (!Array.isArray(body.response)) {
@@ -238,17 +242,35 @@ function splitIntoBatches<T>(rows: T[], batchSize: number): T[][] {
 }
 
 Deno.serve(async (request) => {
-  if (request.method !== "POST") return json({ error: "Méthode POST requise." }, 405);
+  const dryRun = request.headers.get("x-onze-sync-dry-run") !== "false";
+  const dryRunFailure = (error: string, stage: string, status: number) =>
+    json({ ok: false, dryRun, writesPerformed: false, error, stage }, status);
+
+  if (request.method !== "POST") {
+    return dryRunFailure("Méthode POST requise.", "validation de la requête", 405);
+  }
 
   const requestedSeason = Number(request.headers.get("x-onze-sync-season") ?? DEFAULT_SEASON);
   if (!SUPPORTED_SEASONS.has(requestedSeason)) {
-    return json({ error: "Saison non prise en charge.", supportedSeasons: [...SUPPORTED_SEASONS] }, 400);
+    return json({
+      ok: false,
+      dryRun,
+      writesPerformed: false,
+      error: "Saison non prise en charge.",
+      stage: "validation de la saison",
+      supportedSeasons: [...SUPPORTED_SEASONS],
+    }, 400);
   }
   const season = requestedSeason;
 
-  const apiKey = request.headers.get("x-api-football-key") ?? "";
-  if (!apiKey || apiKey.length > 512 || /\s/.test(apiKey)) {
-    return json({ error: "La synchronisation n’est pas configurée." }, 503);
+  let apiKey = "";
+  try {
+    apiKey = Deno.env.get("API_FOOTBALL_KEY")?.trim() ?? "";
+  } catch {
+    return dryRunFailure("Secret serveur API_FOOTBALL_KEY manquant ou inaccessible.", "configuration du serveur", 503);
+  }
+  if (!apiKey) {
+    return dryRunFailure("Secret serveur API_FOOTBALL_KEY manquant ou vide.", "configuration du serveur", 503);
   }
 
   let supabase: ReturnType<typeof createClient>;
@@ -259,7 +281,7 @@ Deno.serve(async (request) => {
       { auth: { persistSession: false, autoRefreshToken: false } },
     );
   } catch {
-    return json({ error: "La synchronisation n’est pas configurée." }, 503);
+    return dryRunFailure("La configuration Supabase serveur est incomplète.", "configuration du serveur", 503);
   }
 
   let runId: string | null = null;
@@ -269,7 +291,6 @@ Deno.serve(async (request) => {
   let fixturesUpserted = 0;
   let standingsUpserted = 0;
   let stage = "création du journal";
-  const dryRun = request.headers.get("x-onze-sync-dry-run") !== "false";
 
   const beforeApiRequest = () => {
     if (requestsMade >= MAX_API_REQUESTS) throw new Error("API request budget exceeded.");
@@ -339,6 +360,7 @@ Deno.serve(async (request) => {
         : "unavailable";
 
       if (dryRun) {
+        stage = "sondage API-Football en lecture seule";
         const declaredCoverage = asObject(leagueEntry.coverage);
         const [teamsReport, fixturesReport, standingsReport] = await Promise.all([
           probePagedEndpoint("/teams", season, apiKey, beforeApiRequest, null),
@@ -383,6 +405,7 @@ Deno.serve(async (request) => {
           return asNumber(team.id) < 1 || typeof team.name !== "string" || !team.name.trim()
             || asNumber(item.rank) < 1;
         }).length;
+        stage = "contrôle d'intégrité Supabase en lecture seule";
         const [existingCompetition, existingTeams, existingFixtures, existingStandings] = await Promise.all([
           supabase.from("football_competitions").select("id", { count: "exact", head: true })
             .eq("provider", PROVIDER).eq("provider_league_id", EXPECTED_LEAGUE_ID).eq("season", season),
@@ -400,6 +423,7 @@ Deno.serve(async (request) => {
         const existingReadError = existingCompetition.error ?? existingTeams.error
           ?? existingFixtures.error ?? existingStandings.error;
         if (existingReadError) throw new Error("Impossible de vérifier l’état Supabase en lecture seule.");
+        stage = "synthèse du Dry-run en lecture seule";
         const completedResults = fixtureRows.filter((item) => {
           const goals = asObject(item.goals);
           const status = asObject(asObject(item.fixture).status);
@@ -473,11 +497,27 @@ Deno.serve(async (request) => {
           : unavailable || seasonStatus !== "available" || !integrityOk
           ? "incomplete"
           : "ready";
+        const responseStatus = restrictions.length > 0
+          ? 503
+          : !integrityOk
+          ? 422
+          : outcome === "ready"
+          ? 200
+          : 502;
+        const error = outcome === "ready"
+          ? undefined
+          : restrictions.length > 0
+          ? "API-Football a restreint l’accès à une ou plusieurs ressources."
+          : !integrityOk
+          ? "Les contrôles d’intégrité ont détecté des anomalies dans les données reçues."
+          : "Le Dry-run n’a pas obtenu toutes les données attendues.";
 
         return json({
           ok: outcome === "ready",
           dryRun: true,
           writesPerformed: false,
+          ...(error ? { error } : {}),
+          stage,
           outcome,
           competition: {
             name: String(league.name),
@@ -491,7 +531,7 @@ Deno.serve(async (request) => {
           integrityOk,
           restrictions,
           requestsMade,
-        }, outcome === "provider_restricted" ? 503 : 200);
+        }, responseStatus);
       }
 
       const seasonDataAccessible = seasonStatus === "available";
@@ -508,6 +548,14 @@ Deno.serve(async (request) => {
           requestsMade,
         }, 503);
       }
+    }
+
+    if (dryRun) {
+      return dryRunFailure(
+        "Le Dry-run a été arrêté par la garde avant toute opération d’écriture.",
+        "garde de sécurité avant écriture",
+        500,
+      );
     }
 
     const { data: run, error: runError } = await supabase
@@ -547,7 +595,6 @@ Deno.serve(async (request) => {
     }
 
     const leagueId = asNumber(league.id);
-    const season = asNumber(selectedSeason.year);
     if (leagueId !== EXPECTED_LEAGUE_ID) throw new Error("Identifiant de compétition inattendu.");
 
     const coverage = asObject(leagueEntry.coverage);
@@ -845,8 +892,11 @@ Deno.serve(async (request) => {
   } catch (error) {
     const providerError = error instanceof ApiProviderError ? error : null;
     const restricted = providerError?.kind === "provider_restricted";
+    const safeProviderMessage = providerError
+      ? redactSecret(providerError.message, apiKey)
+      : "";
     const message = restricted
-      ? `API-Football refuse l’accès au endpoint ${providerError.endpoint ?? stage} pour la saison ${season}: ${providerError.message}`
+      ? `API-Football refuse l’accès au endpoint ${providerError.endpoint ?? stage} pour la saison ${season}: ${safeProviderMessage}`
       : `Échec pendant ${stage}.`;
     if (runId) {
       await supabase.from("football_sync_runs").update({
@@ -860,11 +910,23 @@ Deno.serve(async (request) => {
         finished_at: new Date().toISOString(),
       }).eq("id", runId);
     }
+    const errorMessage = providerError
+      ? `API-Football a échoué pendant ${stage}: ${safeProviderMessage}`
+      : `Erreur imprévue pendant ${stage}.`;
+    const status = providerError
+      ? restricted ? 503 : 502
+      : 500;
     return json({
       ok: false,
-      error: restricted ? message : "Synchronisation échouée. Consultez le journal administrateur.",
-      ...(restricted ? { endpoint: providerError?.endpoint, season: season, httpStatus: providerError?.httpStatus } : {}),
+      ...(dryRun ? { dryRun: true, writesPerformed: false } : {}),
+      error: errorMessage,
+      stage,
+      ...(providerError ? {
+        endpoint: providerError.endpoint,
+        season,
+        httpStatus: providerError.httpStatus,
+      } : {}),
       requestsMade,
-    }, restricted ? 503 : 500);
+    }, status);
   }
 });
