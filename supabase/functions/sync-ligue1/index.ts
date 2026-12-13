@@ -5,6 +5,10 @@ const PROVIDER = "api-football";
 const COUNTRY = "Ivory-Coast";
 const COMPETITION_NAME = "Ligue 1";
 const REQUEST_TIMEOUT_MS = 15_000;
+const MAX_API_REQUESTS = 20;
+const MAX_PAGES_PER_RESOURCE = 10;
+const MIN_SYNC_TOKEN_LENGTH = 64;
+const MAX_SYNC_TOKEN_LENGTH = 512;
 
 type Json = Record<string, unknown>;
 
@@ -25,29 +29,88 @@ function requiredEnv(name: string): string {
 }
 
 function constantTimeEqual(expected: string, actual: string): boolean {
+  if (expected.length > MAX_SYNC_TOKEN_LENGTH || actual.length > MAX_SYNC_TOKEN_LENGTH) return false;
+
   const encoder = new TextEncoder();
   const expectedBytes = encoder.encode(expected);
   const actualBytes = encoder.encode(actual);
+  if (expectedBytes.length > MAX_SYNC_TOKEN_LENGTH || actualBytes.length > MAX_SYNC_TOKEN_LENGTH) return false;
   let difference = expectedBytes.length ^ actualBytes.length;
-  const length = Math.max(expectedBytes.length, actualBytes.length);
 
-  for (let index = 0; index < length; index += 1) {
+  for (let index = 0; index < MAX_SYNC_TOKEN_LENGTH; index += 1) {
     difference |= (expectedBytes[index] ?? 0) ^ (actualBytes[index] ?? 0);
   }
 
   return difference === 0;
 }
 
-async function apiGet(path: string, apiKey: string) {
+async function apiGet(path: string, apiKey: string): Promise<Json> {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: { "x-apisports-key": apiKey },
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
-  const body = await response.json();
-  if (!response.ok || (body.errors && Object.keys(body.errors).length)) {
-    throw new Error(`API-Football ${response.status}: ${JSON.stringify(body.errors ?? body)}`);
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new Error("API-Football returned invalid JSON.");
   }
-  return body;
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new Error("API-Football returned an invalid response.");
+  }
+
+  const payload = body as Json;
+  const apiErrors = payload.errors;
+  const hasApiErrors = Array.isArray(apiErrors)
+    ? apiErrors.length > 0
+    : apiErrors !== null && typeof apiErrors === "object"
+    ? Object.keys(apiErrors).length > 0
+    : Boolean(apiErrors);
+
+  if (!response.ok || hasApiErrors) {
+    throw new Error(`API-Football request failed (HTTP ${response.status}).`);
+  }
+  if (!Array.isArray(payload.response)) {
+    throw new Error("API-Football response is missing its data array.");
+  }
+
+  return payload;
+}
+
+async function apiGetAllPages(
+  path: string,
+  apiKey: string,
+  beforeRequest: () => void,
+): Promise<Json[]> {
+  const rows: Json[] = [];
+  let totalPages = 1;
+
+  for (let page = 1; page <= totalPages; page += 1) {
+    if (page > MAX_PAGES_PER_RESOURCE) {
+      throw new Error("API-Football page limit exceeded.");
+    }
+
+    beforeRequest();
+    const separator = path.includes("?") ? "&" : "?";
+    const payload = await apiGet(`${path}${separator}page=${page}`, apiKey);
+    rows.push(...payload.response as Json[]);
+
+    const paging = payload.paging as Json | undefined;
+    if (paging?.total !== undefined) {
+      const reportedTotal = Number(paging.total);
+      if (!Number.isSafeInteger(reportedTotal) || reportedTotal < 1) {
+        throw new Error("API-Football returned invalid pagination metadata.");
+      }
+      if (reportedTotal > MAX_PAGES_PER_RESOURCE) {
+        throw new Error("API-Football page limit exceeded.");
+      }
+      totalPages = reportedTotal;
+    }
+  }
+
+  return rows;
 }
 
 function asNumber(value: unknown, fallback = 0): number {
@@ -60,6 +123,13 @@ Deno.serve(async (request) => {
   let expectedToken: string;
   try {
     expectedToken = requiredEnv("ONZE_SYNC_TOKEN");
+    if (
+      expectedToken.length < MIN_SYNC_TOKEN_LENGTH
+      || expectedToken.length > MAX_SYNC_TOKEN_LENGTH
+      || !/^[A-Za-z0-9_-]+$/.test(expectedToken)
+    ) {
+      return json({ error: "La synchronisation n’est pas configurée." }, 503);
+    }
   } catch {
     return json({ error: "La synchronisation n’est pas configurée." }, 503);
   }
@@ -87,6 +157,7 @@ Deno.serve(async (request) => {
   let teamsUpserted = 0;
   let fixturesUpserted = 0;
   let standingsUpserted = 0;
+  let stage = "création du journal";
 
   try {
     const { data: run, error: runError } = await supabase
@@ -97,13 +168,15 @@ Deno.serve(async (request) => {
     if (runError) throw runError;
     runId = run.id;
 
-    const leaguesPayload = await apiGet(
+    stage = "recherche de la Ligue 1";
+    const candidates = await apiGetAllPages(
       `/leagues?country=${encodeURIComponent(COUNTRY)}`,
       apiKey,
+      () => {
+        if (requestsMade >= MAX_API_REQUESTS) throw new Error("API request budget exceeded.");
+        requestsMade += 1;
+      },
     );
-    requestsMade += 1;
-
-    const candidates = (leaguesPayload.response ?? []) as Json[];
     const leagueEntry = candidates.find((entry) => {
       const league = entry.league as Json | undefined;
       const country = entry.country as Json | undefined;
@@ -128,13 +201,28 @@ Deno.serve(async (request) => {
 
     const leagueId = asNumber(league.id);
     const season = asNumber(selectedSeason.year);
+    if (leagueId < 1) throw new Error("Identifiant Ligue 1 invalide.");
     const coverage = leagueEntry.coverage ?? {};
-    const [teamsPayload, fixturesPayload, standingsPayload] = await Promise.all([
-      apiGet(`/teams?league=${leagueId}&season=${season}`, apiKey),
-      apiGet(`/fixtures?league=${leagueId}&season=${season}`, apiKey),
-      apiGet(`/standings?league=${leagueId}&season=${season}`, apiKey),
-    ]);
-    requestsMade += 3;
+    stage = "récupération des équipes, rencontres et classements";
+    const beforeApiRequest = () => {
+      if (requestsMade >= MAX_API_REQUESTS) throw new Error("API request budget exceeded.");
+      requestsMade += 1;
+    };
+    const teamsPayload = await apiGetAllPages(
+      `/teams?league=${leagueId}&season=${season}`,
+      apiKey,
+      beforeApiRequest,
+    );
+    const fixturesPayload = await apiGetAllPages(
+      `/fixtures?league=${leagueId}&season=${season}`,
+      apiKey,
+      beforeApiRequest,
+    );
+    const standingsPayload = await apiGetAllPages(
+      `/standings?league=${leagueId}&season=${season}`,
+      apiKey,
+      beforeApiRequest,
+    );
 
     const now = new Date().toISOString();
     const competitionRow = {
@@ -150,12 +238,22 @@ Deno.serve(async (request) => {
       updated_at: now,
     };
 
+    stage = "mise à jour de la saison courante";
+    const { error: previousSeasonError } = await supabase
+      .from("football_competitions")
+      .update({ is_current: false, updated_at: now })
+      .eq("provider", PROVIDER)
+      .eq("provider_league_id", leagueId)
+      .neq("season", season);
+    if (previousSeasonError) throw previousSeasonError;
+
+    stage = "enregistrement de la compétition";
     const { error: competitionError } = await supabase
       .from("football_competitions")
       .upsert(competitionRow, { onConflict: "provider,provider_league_id,season" });
     if (competitionError) throw competitionError;
 
-    const teamRows = ((teamsPayload.response ?? []) as Json[]).map((item) => {
+    const teamRows = teamsPayload.map((item) => {
       const team = (item.team ?? {}) as Json;
       const venue = (item.venue ?? {}) as Json;
       return {
@@ -174,13 +272,14 @@ Deno.serve(async (request) => {
     }).filter((row) => row.provider_team_id > 0);
 
     if (teamRows.length) {
+      stage = "enregistrement des équipes";
       const { error } = await supabase.from("football_teams")
         .upsert(teamRows, { onConflict: "provider,provider_team_id" });
       if (error) throw error;
       teamsUpserted = teamRows.length;
     }
 
-    const fixtureRows = ((fixturesPayload.response ?? []) as Json[]).map((item) => {
+    const fixtureRows = fixturesPayload.map((item) => {
       const fixture = (item.fixture ?? {}) as Json;
       const leagueData = (item.league ?? {}) as Json;
       const teams = (item.teams ?? {}) as Json;
@@ -218,13 +317,14 @@ Deno.serve(async (request) => {
     }).filter((row) => row.provider_fixture_id > 0);
 
     if (fixtureRows.length) {
+      stage = "enregistrement des rencontres";
       const { error } = await supabase.from("football_fixtures")
         .upsert(fixtureRows, { onConflict: "provider,provider_fixture_id" });
       if (error) throw error;
       fixturesUpserted = fixtureRows.length;
     }
 
-    const standingsRoot = ((standingsPayload.response ?? [])[0] ?? {}) as Json;
+    const standingsRoot = (standingsPayload[0] ?? {}) as Json;
     const leagueBlock = (standingsRoot.league ?? {}) as Json;
     const groups = (leagueBlock.standings ?? []) as Json[][];
     const standingRows = groups.flatMap((group) => group.map((item) => {
@@ -256,6 +356,7 @@ Deno.serve(async (request) => {
     })).filter((row) => row.team_api_id > 0);
 
     if (standingRows.length) {
+      stage = "enregistrement du classement";
       const { error } = await supabase.from("football_standings")
         .upsert(standingRows, {
           onConflict: "provider,provider_league_id,season,group_name,team_api_id",
@@ -275,6 +376,7 @@ Deno.serve(async (request) => {
       requestsMade,
     };
 
+    stage = "finalisation du journal";
     const { error: finishError } = await supabase.from("football_sync_runs")
       .update({
         competition_name: competitionRow.name,
@@ -291,8 +393,8 @@ Deno.serve(async (request) => {
     if (finishError) throw finishError;
 
     return json({ ok: true, ...result });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Erreur inconnue";
+  } catch {
+    const message = `Échec pendant ${stage}.`;
     if (runId) {
       await supabase.from("football_sync_runs").update({
         status: "error",
@@ -304,6 +406,10 @@ Deno.serve(async (request) => {
         finished_at: new Date().toISOString(),
       }).eq("id", runId);
     }
-    return json({ ok: false, error: message, requestsMade }, 500);
+    return json({
+      ok: false,
+      error: "Synchronisation échouée. Consultez le journal administrateur.",
+      requestsMade,
+    }, 500);
   }
 });
