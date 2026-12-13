@@ -149,11 +149,11 @@ h1, h2, p { margin-top: 0; }
   .search-form:focus-within input { width: 100%; flex: 1 1 auto; opacity: 1; }
   .search-form:focus-within .search-submit { display: grid; flex: 0 0 auto; }
   .admin-link { display: none; }
-  .home-page { padding: 26px 18px 58px; }
+  .home-page { padding: 20px 18px 58px; }
   .hero-section { gap: 24px; }
-  .hero-copy { padding-top: 14px; }
-  .hero-copy h1 { margin: 17px 0; font-size: clamp(48px, 14vw, 68px); letter-spacing: -3.5px; }
-  .hero-description { max-width: 360px; font-size: 14px; }
+  .hero-copy { padding-top: 10px; }
+  .hero-copy h1 { margin: 12px 0 10px; font-size: clamp(46px, 13vw, 64px); letter-spacing: -3.5px; }
+  .hero-description { max-width: 360px; margin-bottom: 18px; font-size: 13px; line-height: 1.6; }
   .hero-actions { align-items: flex-start; gap: 16px; }
   .button-primary { min-height: 45px; padding-inline: 14px; font-size: 11px; }
   .text-link { font-size: 11px; }
@@ -172,7 +172,7 @@ h1, h2, p { margin-top: 0; }
   .site-footer { justify-content: flex-start; padding: 18px 18px 88px; }
   .site-footer > p:nth-child(2) { flex-basis: 100%; }
   .footer-note { text-align: left; }
-  .mobile-nav { position: fixed; right: 0; bottom: 0; left: 0; z-index: 20; display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid rgb(26 26 26 / 12%); background: rgb(248 248 248 / 94%); padding: 8px 5px max(8px, env(safe-area-inset-bottom)); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+  .mobile-nav { position: fixed; right: 0; bottom: 0; left: 0; z-index: 20; display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid rgb(26 26 26 / 12%); background: rgb(248 248 248 / 94%); padding: 8px 5px max(8px, env(safe-area-inset-bottom)); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
   .mobile-nav-item { display: flex; min-height: 48px; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 10px; color: rgb(26 26 26 / 62%); font-size: 9px; font-weight: 600; }
   .mobile-nav-item.is-active { color: var(--green); }
   .section-page { min-height: calc(100vh - 130px); padding: 52px 18px 80px; }

@@ -1,15 +1,16 @@
 import { Link, useRouterState } from '@tanstack/react-router'
-import { Activity, ArrowUpRight, CalendarDays, ClipboardList, Home, Search, Shield, Sparkles, Users } from 'lucide-react'
+import { Activity, ArrowUpRight, ClipboardList, Home, Search, Shield, Trophy } from 'lucide-react'
 import { useRef, type ReactNode } from 'react'
 
 const sections = [
   { to: '/', label: 'Accueil', icon: Home },
   { to: '/matchs', label: 'Matchs', icon: Activity },
-  { to: '/competition', label: 'Compétition', icon: CalendarDays },
+  { to: '/competition', label: 'Classement', icon: Trophy },
   { to: '/clubs', label: 'Clubs', icon: Shield },
-  { to: '/joueurs', label: 'Joueurs', icon: Users },
-  { to: '/cartes', label: 'Cartes', icon: Sparkles },
+  { to: '/recherche', label: 'Recherche', icon: Search },
 ] as const
+
+const mobileSections = sections.filter(({ to }) => to !== '/recherche')
 
 export function SiteShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
@@ -51,7 +52,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
       </footer>
 
       <nav className="mobile-nav" aria-label="Navigation mobile">
-        {sections.slice(0, 5).map(({ to, label, icon: Icon }) => {
+        {mobileSections.map(({ to, label, icon: Icon }) => {
           const active = to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`)
           return (
             <Link key={to} to={to} aria-current={active ? 'page' : undefined} className={`mobile-nav-item${active ? ' is-active' : ''}`}>
