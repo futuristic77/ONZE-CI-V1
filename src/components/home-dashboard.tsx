@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, ChevronRight, CirclePlay, MapPin } from 'lucide-react'
 import { ClubCrestBadge, StadiumOutlineIcon } from '@/components/onze-visuals'
-import { CLUBS, FIXTURES, NEWS_ITEMS, PLAYERS, STANDINGS_BY_MODE, getClubBySlug } from '@/lib/onze-data'
+import { CLUBS, FIXTURES, NEWS_ITEMS, PLAYERS, STANDINGS_BY_MODE, getClubBySlug, getPlayerThumbnailUrl } from '@/lib/onze-data'
 
 export function HomeDashboard() {
   const featuredMatches = FIXTURES.slice(0, 3)
@@ -36,7 +36,7 @@ export function HomeDashboard() {
               <CirclePlay size={16} />
               <span>Voir le direct</span>
             </Link>
-            <Link to="/matchs" className="btn-glass-dark">
+            <Link to="/matchs/$matchId" params={{ matchId: leadMatch.id }} className="btn-glass-dark">
               <span>Lire l&apos;analyse</span>
             </Link>
           </div>
@@ -269,45 +269,56 @@ export function HomeDashboard() {
             </div>
 
             <div className="players-watch-grid">
-              {featuredPlayers.map((player) => (
-                <Link
-                  key={player.id}
-                  to="/joueurs/$playerSlug"
-                  params={{ playerSlug: player.slug }}
-                  className="player-watch-card"
-                >
-                  <div className="player-watch-media">
-                    {player.portraitUrl ? (
-                      <img src={player.portraitUrl} alt={player.name} referrerPolicy="no-referrer" loading="lazy" />
-                    ) : (
-                      <div
-                        style={{
-                          width: '100%',
-                          height: '100%',
-                          display: 'grid',
-                          placeItems: 'center',
-                          fontFamily: 'Montserrat, sans-serif',
-                          fontSize: 32,
-                          fontWeight: 700,
-                          color: '#0B4F32',
-                        }}
-                      >
-                        {player.firstName[0]}
-                        {player.lastName[0]}
-                      </div>
-                    )}
-                    {player.tag && (
-                      <span className={`player-watch-tag ${player.tag.tone}`}>{player.tag.label}</span>
-                    )}
-                  </div>
-                  <div className="player-watch-info">
-                    <strong>{player.name}</strong>
-                    <small>
-                      {player.clubName} · {player.positionCode}
-                    </small>
-                  </div>
-                </Link>
-              ))}
+              {featuredPlayers.map((player) => {
+                const thumbnailUrl = getPlayerThumbnailUrl(player.portraitUrl)
+                return (
+                  <Link
+                    key={player.id}
+                    to="/joueurs/$playerSlug"
+                    params={{ playerSlug: player.slug }}
+                    className="player-watch-card"
+                  >
+                    <div className="player-watch-media">
+                      {thumbnailUrl ? (
+                        <img
+                          src={thumbnailUrl}
+                          alt={player.name}
+                          width={120}
+                          height={122}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      ) : (
+                        <div
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            display: 'grid',
+                            placeItems: 'center',
+                            fontFamily: 'Montserrat, sans-serif',
+                            fontSize: 32,
+                            fontWeight: 700,
+                            color: '#0B4F32',
+                          }}
+                        >
+                          {player.firstName[0]}
+                          {player.lastName[0]}
+                        </div>
+                      )}
+                      {player.tag && (
+                        <span className={`player-watch-tag ${player.tag.tone}`}>{player.tag.label}</span>
+                      )}
+                    </div>
+                    <div className="player-watch-info">
+                      <strong>{player.name}</strong>
+                      <small>
+                        {player.clubName} · {player.positionCode}
+                      </small>
+                    </div>
+                  </Link>
+                )
+              })}
             </div>
           </article>
         </div>

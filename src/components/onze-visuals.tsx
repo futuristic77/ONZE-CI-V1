@@ -268,7 +268,7 @@ export function RadarHexChart({
             <text x={lx} y={ly - 4} textAnchor="middle" fill="#5C645E" fontSize="9" fontWeight="700">
               {a.key}
             </text>
-            <text x={lx} y={ly + 8} textAnchor="middle" fill="#141715" fontSize="11" fontWeight="800" fontFamily="Sora, sans-serif">
+            <text x={lx} y={ly + 8} textAnchor="middle" fill="#141715" fontSize="11" fontWeight="800" fontFamily="Montserrat, sans-serif">
               {a.val}
             </text>
           </g>

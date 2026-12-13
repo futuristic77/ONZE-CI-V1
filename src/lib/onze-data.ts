@@ -34,6 +34,42 @@ export interface ClubProfile {
   historyTimeline: Array<{ year: string; label: string }>
 }
 
+export type PlayerPositionGroup = 'Gardiens' | 'Défenseurs' | 'Milieux' | 'Attaquants'
+
+export interface PlayerRatings {
+  vit: number
+  tir: number
+  pas: number
+  dri: number
+  def: number
+  phy: number
+}
+
+export interface PlayerSeasonStats {
+  appearances: number
+  starts: number
+  goals: number
+  assists: number
+  minutes: number
+  yellowCards: number
+}
+
+export interface PlayerCareerEntry {
+  period: string
+  club: string
+  clubSlug: string
+  summary: string
+  highlight?: boolean
+}
+
+export interface PlayerCardVariant {
+  family: CardFamily
+  label: string
+  rating: number
+  position: string
+  imageUrl: string
+}
+
 export interface PlayerProfile {
   id: string
   slug: string
@@ -43,7 +79,7 @@ export interface PlayerProfile {
   shirtNumber: number
   positionCode: string
   positionLabel: string
-  positionGroup: 'Gardiens' | 'Défenseurs' | 'Milieux' | 'Attaquants'
+  positionGroup: PlayerPositionGroup
   clubSlug: string
   clubName: string
   nationality: string
@@ -54,33 +90,13 @@ export interface PlayerProfile {
   rating: number
   portraitUrl: string | null
   tag?: { label: string; tone: 'green' | 'orange' | 'dark' | 'blue' }
-  radar: {
-    vit: number
-    tir: number
-    pas: number
-    dri: number
-    def: number
-    phy: number
-  }
+  radar: PlayerRatings
   strengths: string[]
   improvements: string[]
-  seasonStats: {
-    appearances: number
-    starts: number
-    goals: number
-    assists: number
-    minutes: number
-    yellowCards: number
-  }
-  career: Array<{ period: string; club: string; clubSlug: string; summary: string; highlight?: boolean }>
+  seasonStats: PlayerSeasonStats
+  career: PlayerCareerEntry[]
   awards: string[]
-  cards: Array<{
-    family: CardFamily
-    label: string
-    rating: number
-    position: string
-    imageUrl: string
-  }>
+  cards: PlayerCardVariant[]
 }
 
 export interface FixtureItem {
@@ -157,7 +173,7 @@ const PLAYER_THUMBNAILS: Record<string, string> = {
 }
 
 export function getPlayerThumbnailUrl(portraitUrl: string | null) {
-  return portraitUrl ? PLAYER_THUMBNAILS[portraitUrl] ?? portraitUrl : null
+  return portraitUrl ? PLAYER_THUMBNAILS[portraitUrl] ?? null : null
 }
 
 export const CLUBS: ClubProfile[] = [

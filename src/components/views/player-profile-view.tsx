@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, ChevronLeft, ChevronRight, Medal, ShieldAlert, Trophy } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ClubCrestBadge,
   IvorianFlag,
@@ -10,7 +10,7 @@ import {
   RadarHexChart,
 } from '@/components/onze-visuals'
 import { OnzePlayerCard } from '@/components/player-card'
-import { PLAYERS, getClubBySlug, getPlayerBySlug } from '@/lib/onze-data'
+import { FIXTURES, PLAYERS, getClubBySlug, getPlayerBySlug } from '@/lib/onze-data'
 
 type PlayerTab = 'overview' | 'stats' | 'matches' | 'career' | 'awards' | 'cards'
 
@@ -19,9 +19,27 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
   const club = getClubBySlug(player.clubSlug)
   const [activeTab, setActiveTab] = useState<PlayerTab>('overview')
   const carouselRef = useRef<HTMLDivElement>(null)
+  const pendingTabScroll = useRef<PlayerTab | null>(null)
+  const clubFixtures = FIXTURES.filter((match) => match.homeSlug === player.clubSlug || match.awaySlug === player.clubSlug).slice(0, 6)
+
+  const selectPlayerTab = (tab: PlayerTab) => {
+    if (tab === activeTab) {
+      document.getElementById(`player-section-${tab}`)?.scrollIntoView({ behavior: 'auto', block: 'start' })
+      return
+    }
+    pendingTabScroll.current = tab
+    setActiveTab(tab)
+  }
+
+  useEffect(() => {
+    const tab = pendingTabScroll.current
+    if (!tab || tab !== activeTab) return
+    pendingTabScroll.current = null
+    document.getElementById(`player-section-${tab}`)?.scrollIntoView({ behavior: 'auto', block: 'start' })
+  }, [activeTab])
 
   const scrollCarousel = (dir: -1 | 1) => {
-    carouselRef.current?.scrollBy({ left: dir * 240, behavior: 'smooth' })
+    carouselRef.current?.scrollBy({ left: dir * 240, behavior: 'auto' })
   }
 
   return (
@@ -75,7 +93,7 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
                 display: 'grid',
                 placeItems: 'center',
                 background: 'linear-gradient(155deg, #EBF1EC, #D9E5DD)',
-                fontFamily: 'Sora, sans-serif',
+                fontFamily: 'var(--font-display)',
                 fontSize: 48,
                 fontWeight: 700,
                 color: '#0B4F32',
@@ -122,7 +140,8 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
                 key={k}
                 type="button"
                 className={`profile-subnav-tab${activeTab === k ? ' is-active' : ''}`}
-                onClick={() => setActiveTab(k)}
+                aria-current={activeTab === k ? 'location' : undefined}
+                onClick={() => selectPlayerTab(k)}
               >
                 {lbl}
               </button>
@@ -136,7 +155,7 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
       {/* REF-07 3-COLUMN BENTO & REF-04 STACK */}
       <div className="player-3col-grid">
         {/* COL 1: SIGNATURE SPORTIVE ONZE CI (RADAR HEXAGONAL) */}
-        <section className="section-card">
+        <section id="player-section-overview" className="section-card player-tab-target">
           <div className="section-header-row">
             <h2 className="section-title">SIGNATURE SPORTIVE ONZE CI</h2>
           </div>
@@ -165,17 +184,17 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
 
         {/* COL 2: STATISTIQUES SAISON + SAISON EN IMAGES */}
         <div className="club-col-stack">
-          <section className="section-card">
+          <section id="player-section-stats" className="section-card player-tab-target">
             <div className="section-header-row">
               <div>
-                <h2 className="section-title">STATISTIQUES SAISON 2025/2026</h2>
+                <h2 className="section-title">STATISTIQUES SAISON 2026/2027</h2>
                 <span style={{ fontSize: 11, color: '#5C645E' }}>Ligue 1 Ivoirienne</span>
               </div>
               <button
                 type="button"
                 className="section-more-link"
                 style={{ border: 0, background: 'transparent', cursor: 'pointer' }}
-                onClick={() => setActiveTab('stats')}
+                onClick={() => selectPlayerTab('stats')}
               >
                 Voir plus
               </button>
@@ -255,7 +274,7 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
         </div>
 
         {/* COL 3: PARCOURS & CARRIÈRE + PALMARÈS */}
-        <section className="section-card">
+        <section id="player-section-career" className="section-card player-tab-target">
           <div className="section-header-row">
             <h2 className="section-title">PARCOURS &amp; CARRIÈRE</h2>
           </div>
@@ -280,7 +299,7 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
             })}
           </div>
 
-          <div style={{ marginTop: 20, paddingTop: 14, borderTop: '1px solid rgba(20,23,21,0.08)' }}>
+          <div id="player-section-awards" className="player-tab-target" style={{ marginTop: 20, paddingTop: 14, borderTop: '1px solid rgba(20,23,21,0.08)' }}>
             <h3 className="section-title" style={{ fontSize: 14, marginBottom: 10 }}>
               PALMARÈS
             </h3>
@@ -296,10 +315,37 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
         </section>
       </div>
 
+      {activeTab === 'matches' && (
+        <section id="player-section-matches" className="section-card player-tab-target" aria-labelledby="player-matches-title">
+          <div className="section-header-row">
+            <div>
+              <span className="section-kicker">CALENDRIER DU CLUB · LIGUE 1</span>
+              <h2 id="player-matches-title" className="section-title">MATCHS DE {club.shortName}</h2>
+            </div>
+          </div>
+          <div className="player-matches-list">
+            {clubFixtures.length > 0 ? clubFixtures.map((match) => (
+              <Link key={match.id} to="/matchs/$matchId" params={{ matchId: match.id }} className="player-match-row">
+                <span className={`status-chip ${match.status === 'live' ? 'live' : match.status === 'scheduled' ? 'upcoming' : 'finished'}`}>
+                  {match.statusLabel}
+                </span>
+                <div className="player-match-score tabular-nums">
+                  <strong>{match.homeShort}</strong>
+                  <span>{match.homeScore !== null && match.awayScore !== null ? `${match.homeScore} – ${match.awayScore}` : 'VS'}</span>
+                  <strong>{match.awayShort}</strong>
+                </div>
+                <small>{match.dateLabel}</small>
+              </Link>
+            )) : <p className="club-squad-empty">Aucun match disponible pour ce club.</p>}
+          </div>
+        </section>
+      )}
+
       {/* REF-07 & REF-04 FULL-WIDTH 5-FAMILY CARD COLLECTION */}
-      <section className="section-card" aria-labelledby="player-collection-title">
-        <div className="section-header-row">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      {activeTab === 'cards' && (
+      <section id="player-section-cards" className="section-card player-tab-target" aria-labelledby="player-collection-title">
+        <div className="section-header-row player-collection-header">
+          <div className="player-collection-title-row">
             <h2 id="player-collection-title" className="section-title">
               COLLECTION ONZE CI
             </h2>
@@ -307,7 +353,7 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
               5 FAMILLES DISTINCTES
             </span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="player-collection-actions">
             <button type="button" onClick={() => scrollCarousel(-1)} className="btn-outline-clean" style={{ minHeight: 30, padding: '0 8px' }} aria-label="Carte précédente">
               <ChevronLeft size={15} />
             </button>
@@ -336,6 +382,7 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
           ))}
         </div>
       </section>
+      )}
     </div>
   )
 }

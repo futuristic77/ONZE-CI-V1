@@ -68,9 +68,10 @@ export function ClubSquadList({ players, compact = false }: { players: PlayerPro
   const groups = filter === 'Tous'
     ? GROUP_ORDER.map((group) => ({ group, players: visiblePlayers.filter((player) => player.positionGroup === group) })).filter((item) => item.players.length > 0)
     : [{ group: filter, players: visiblePlayers }]
+  const populatedGroups = groups.filter((item) => item.players.length > 0)
   const shownGroups = compact
-    ? groups.map((item) => ({ ...item, players: item.players.slice(0, 6) })).filter((item) => item.players.length > 0)
-    : groups
+    ? populatedGroups.map((item) => ({ ...item, players: item.players.slice(0, 6) }))
+    : populatedGroups
 
   return (
     <div className="club-squad-list">

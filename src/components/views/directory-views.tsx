@@ -22,7 +22,7 @@ export function ClubsDirectoryView() {
             <h1 className="standings-hero-title">Les clubs</h1>
             <p className="standings-hero-sub">Identité, stades, palmarès et effectifs du championnat ivoirien.</p>
           </div>
-          <div className="segmented-tabs">
+          <div className="segmented-tabs" role="group" aria-label="Filtrer les clubs par région">
             {(
               [
                 ['all', 'Tous les clubs'],
@@ -34,6 +34,7 @@ export function ClubsDirectoryView() {
                 key={k}
                 type="button"
                 className={`segmented-tab${cityFilter === k ? ' is-active' : ''}`}
+                aria-pressed={cityFilter === k}
                 onClick={() => setCityFilter(k)}
               >
                 {lbl}
@@ -54,7 +55,7 @@ export function ClubsDirectoryView() {
           >
             <ClubCrestBadge club={club} size={52} />
             <div style={{ flex: 1, minWidth: 0 }}>
-              <strong style={{ display: 'block', fontSize: 15, fontFamily: 'Sora, sans-serif' }}>{club.name}</strong>
+              <strong style={{ display: 'block', fontSize: 15, fontFamily: 'var(--font-display)' }}>{club.name}</strong>
               <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: '#5C645E', marginTop: 3 }}>
                 <MapPin size={12} style={{ color: '#00A651' }} /> {club.city}
               </span>
@@ -115,12 +116,13 @@ export function PlayersDirectoryView() {
             <h2 className="section-title">LES TALENTS DU CHAMPIONNAT</h2>
           </div>
 
-          <div className="segmented-tabs">
+          <div className="segmented-tabs player-position-filter" role="group" aria-label="Filtrer les joueurs par poste">
             {(['Tous', 'Gardiens', 'Défenseurs', 'Milieux', 'Attaquants'] as const).map((pos) => (
               <button
                 key={pos}
                 type="button"
                 className={`segmented-tab${posFilter === pos ? ' is-active' : ''}`}
+                aria-pressed={posFilter === pos}
                 onClick={() => setPosFilter(pos)}
               >
                 {pos}
@@ -132,6 +134,7 @@ export function PlayersDirectoryView() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
           {list.map((player) => {
             const pClub = getClubBySlug(player.clubSlug)
+            const thumbnailUrl = getPlayerThumbnailUrl(player.portraitUrl)
             return (
               <Link
                 key={player.id}
@@ -141,9 +144,9 @@ export function PlayersDirectoryView() {
                 style={{ gridTemplateColumns: '50px minmax(0, 1fr) auto', padding: '10px 12px' }}
               >
                 <div className="squad-mini-avatar" style={{ margin: 0, width: 48, height: 48 }}>
-                  {player.portraitUrl ? (
+                  {thumbnailUrl ? (
                     <img
-                      src={getPlayerThumbnailUrl(player.portraitUrl) ?? player.portraitUrl}
+                      src={thumbnailUrl}
                       alt={player.name}
                       width={120}
                       height={122}
@@ -303,12 +306,14 @@ export function SearchResultsView({ query }: { query: string }) {
               <ArrowUpRight size={16} style={{ color: '#00A651' }} />
             </Link>
           ))}
-          {playerResults.map((p) => (
+          {playerResults.map((p) => {
+            const thumbnailUrl = getPlayerThumbnailUrl(p.portraitUrl)
+            return (
             <Link key={p.id} to="/joueurs/$playerSlug" params={{ playerSlug: p.slug }} className="editorial-mini-card" style={{ gridTemplateColumns: '44px minmax(0, 1fr) auto' }}>
               <div className="squad-mini-avatar" style={{ margin: 0, width: 38, height: 38 }}>
-                {p.portraitUrl ? (
+                {thumbnailUrl ? (
                   <img
-                    src={getPlayerThumbnailUrl(p.portraitUrl) ?? p.portraitUrl}
+                    src={thumbnailUrl}
                     alt={p.name}
                     width={120}
                     height={122}
@@ -328,7 +333,8 @@ export function SearchResultsView({ query }: { query: string }) {
               </div>
               <span className="rating-pill-green tabular-nums">{p.rating}</span>
             </Link>
-          ))}
+            )
+          })}
           {matchResults.map((m) => (
             <Link key={m.id} to="/matchs/$matchId" params={{ matchId: m.id }} className="editorial-mini-card" style={{ gridTemplateColumns: 'minmax(0, 1fr) auto' }}>
               <div style={{ minWidth: 0 }}>
@@ -368,24 +374,24 @@ export function AdminSafeView() {
         >
           <ShieldCheck size={24} />
         </div>
-        <span className="section-kicker">ESPACE PRIVÉ · ADMINISTRATION</span>
+        <span className="section-kicker">ADMINISTRATION · EN PRÉPARATION</span>
         <h1 className="section-title" style={{ fontSize: 26, marginTop: 6, marginBottom: 10 }}>
-          Les outils éditoriaux restent protégés.
+          Espace administration indisponible.
         </h1>
         <p style={{ margin: '0 0 18px', color: '#5C645E', fontSize: 13.5, lineHeight: 1.65 }}>
-          Aucune action d&apos;écriture administrative n&apos;est exposée sans session vérifiée. L&apos;authentification
-          Supabase et les rôles éditoriaux côté serveur restent préservés et prêts pour les données de production.
+          Cette route est actuellement en lecture seule. L&apos;authentification et les rôles côté serveur devront être
+          configurés avant d&apos;exposer des outils éditoriaux ou des opérations d&apos;écriture.
         </p>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
           <span className="club-meta-chip">
-            <Check size={14} /> Authentification Supabase requise
+            <Check size={14} /> Aucune écriture exposée
           </span>
           <span className="club-meta-chip">
-            <Database size={14} /> Client Supabase : {supabaseReady ? 'Configuré' : 'Variables env en attente'}
+            <Database size={14} /> Variables Supabase : {supabaseReady ? 'Présentes' : 'En attente'}
           </span>
           <span className="club-meta-chip">
-            <ShieldCheck size={14} /> Contrôle d&apos;accès serveur préservé
+            <ShieldCheck size={14} /> Authentification à implémenter
           </span>
         </div>
       </section>

@@ -76,9 +76,11 @@ export interface PlayerStatistics {
   playerId: UUID
   seasonId: UUID
   appearances: number
+  starts: number
   goals: number
   assists: number
   minutesPlayed: number
+  yellowCards: number
 }
 
 export interface EditorialNote {
