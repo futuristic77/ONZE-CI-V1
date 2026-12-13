@@ -117,6 +117,7 @@ export interface FixtureItem {
   minuteOrTime: string
   dateLabel: string
   venue: string
+  featuredOrder?: number
   broadcaster?: string
   events?: Array<{
     minute: string
@@ -803,6 +804,7 @@ export const PLAYERS: PlayerProfile[] = [
 export const FIXTURES: FixtureItem[] = [
   {
     id: 'asec-afad-j12',
+    featuredOrder: 1,
     matchday: 12,
     competition: 'LIGUE 1 LONACI',
     season: 'Saison 2026–2027',
@@ -837,6 +839,7 @@ export const FIXTURES: FixtureItem[] = [
   },
   {
     id: 'san-pedro-rca-j12',
+    featuredOrder: 2,
     matchday: 12,
     competition: 'LIGUE 1 LONACI',
     season: 'Saison 2026–2027',
@@ -856,6 +859,7 @@ export const FIXTURES: FixtureItem[] = [
   },
   {
     id: 'stella-stade-j12',
+    featuredOrder: 3,
     matchday: 12,
     competition: 'LIGUE 1 LONACI',
     season: 'Saison 2026–2027',
@@ -875,6 +879,7 @@ export const FIXTURES: FixtureItem[] = [
   },
   {
     id: 'demo-san-pedro-j16',
+    featuredOrder: 4,
     matchday: 16,
     competition: 'LIGUE 1 LONACI',
     season: 'Saison 2026–2027',

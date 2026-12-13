@@ -4,8 +4,11 @@ import { ClubCrestBadge, StadiumOutlineIcon } from '@/components/onze-visuals'
 import { CLUBS, FIXTURES, NEWS_ITEMS, PLAYERS, STANDINGS_BY_MODE, getClubBySlug, getPlayerThumbnailUrl } from '@/lib/onze-data'
 
 export function HomeDashboard() {
-  const featuredMatches = FIXTURES.slice(0, 3)
-  const leadMatch = featuredMatches[0]
+  const featuredMatches = FIXTURES
+    .filter((match) => match.featuredOrder !== undefined)
+    .sort((a, b) => a.featuredOrder! - b.featuredOrder!)
+    .slice(0, 4)
+  const leadMatch = featuredMatches[0] ?? FIXTURES[0]
   const leadHome = getClubBySlug(leadMatch.homeSlug)
   const leadAway = getClubBySlug(leadMatch.awaySlug)
 
@@ -25,7 +28,7 @@ export function HomeDashboard() {
             <span className="hero-badge-amber">DIRECT - LIGUE 1 LONACI</span>
           </div>
           <h1 id="home-hero-heading">
-            LE SACRE EN LIGNE DE MIRE : LA LIGUE 1 LONACI S&apos;ENFLAMME !
+            Le football ivoirien, en direct
           </h1>
           <p>
             Suivez en exclusivité toute l&apos;actualité, les matchs en direct, les coulisses et
@@ -145,7 +148,7 @@ export function HomeDashboard() {
         </div>
 
         {/* Desktop 3-Card Row */}
-        <div className="home-matches-cards desktop-matches-only">
+        <div className="home-matches-cards">
           {featuredMatches.map((match) => {
             const homeClub = getClubBySlug(match.homeSlug)
             const awayClub = getClubBySlug(match.awaySlug)
@@ -186,7 +189,7 @@ export function HomeDashboard() {
                         <b>
                           {match.homeScore} – {match.awayScore}
                         </b>
-                        <small>{match.status === 'live' ? "67'" : 'Score final'}</small>
+                        <small>{match.status === 'live' ? match.minuteOrTime : 'Score final'}</small>
                       </>
                     ) : (
                       <>
@@ -207,6 +210,26 @@ export function HomeDashboard() {
                     <MapPin size={12} /> {match.venue}
                   </span>
                 </div>
+              </Link>
+            )
+          })}
+        </div>
+      </section>
+
+      <section className="mobile-home-standings" aria-labelledby="mobile-home-standings-title">
+        <div className="section-header-row">
+          <h2 id="mobile-home-standings-title" className="section-title">Classement</h2>
+          <Link to="/competition" className="section-more-link">Tout voir <ChevronRight size={15} /></Link>
+        </div>
+        <div className="mobile-home-standings-list">
+          {compactStandings.slice(0, 3).map((row) => {
+            const club = getClubBySlug(row.clubSlug)
+            return (
+              <Link key={row.clubSlug} to="/clubs/$clubSlug" params={{ clubSlug: row.clubSlug }} className="mobile-home-standing-row">
+                <span className="tabular-nums">{row.rank}</span>
+                <ClubCrestBadge club={club} size={24} />
+                <strong>{row.clubName}</strong>
+                <span className="tabular-nums">{row.points} pts</span>
               </Link>
             )
           })}
