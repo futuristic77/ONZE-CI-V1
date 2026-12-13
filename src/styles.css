@@ -3569,33 +3569,68 @@ select:focus-visible {
   }
 
   .club-hero-desktop {
-    padding: 120px 12px 12px;
-    min-height: 310px;
-    align-items: flex-end;
-    background-image:
-      linear-gradient(180deg, rgba(20, 23, 21, 0.05) 0%, rgba(20, 23, 21, 0.18) 55%, rgba(244, 245, 244, 0.88) 100%),
-      url('/onze-match-hero.webp');
-    background-position: center top;
+    min-height: 0;
+    padding: 148px 0 0;
+    align-items: stretch;
+    border-radius: 16px;
+    background: var(--white);
+    box-shadow: none;
+  }
+
+  .club-hero-desktop::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 148px;
+    background-color: #16261C;
+    background-image: url('/onze-match-hero.webp');
+    background-position: center 32%;
+    background-size: cover;
+    pointer-events: none;
   }
 
   .club-hero-glass-panel {
+    width: 100%;
+    min-width: 0;
     flex-direction: column;
     align-items: flex-start;
     gap: 12px;
     padding: 14px;
-    width: 100%;
+    border-radius: 0 0 16px 16px;
   }
 
   .club-hero-glass-panel.liquid-glass {
     background: var(--white);
+    border: 0;
+    box-shadow: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
-    box-shadow: var(--panel-shadow);
+  }
+
+  .club-hero-glass-panel.liquid-glass::before {
+    display: none;
+  }
+
+  .club-hero-info,
+  .club-meta-grid {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .club-hero-info h1 {
+    overflow-wrap: anywhere;
   }
 
   .club-meta-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 4px;
+  }
+
+  .club-meta-chip {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .club-kpi-strip {
