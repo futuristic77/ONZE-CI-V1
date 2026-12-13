@@ -17,8 +17,11 @@ import { Route as CompetitionRouteImport } from './routes/competition'
 import { Route as JoueursRouteImport } from './routes/joueurs'
 import { Route as MatchsRouteImport } from './routes/matchs'
 import { Route as RechercheRouteImport } from './routes/recherche'
+import { Route as ClubsIndexRouteImport } from './routes/clubs.index'
 import { Route as ClubsClubSlugRouteImport } from './routes/clubs.$clubSlug'
+import { Route as JoueursIndexRouteImport } from './routes/joueurs.index'
 import { Route as JoueursPlayerSlugRouteImport } from './routes/joueurs.$playerSlug'
+import { Route as MatchsIndexRouteImport } from './routes/matchs.index'
 import { Route as MatchsMatchIdRouteImport } from './routes/matchs.$matchId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -61,15 +64,30 @@ const RechercheRoute = RechercheRouteImport.update({
   path: '/recherche',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ClubsIndexRoute = ClubsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ClubsRoute,
+} as any)
 const ClubsClubSlugRoute = ClubsClubSlugRouteImport.update({
   id: '/$clubSlug',
   path: '/$clubSlug',
   getParentRoute: () => ClubsRoute,
 } as any)
+const JoueursIndexRoute = JoueursIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => JoueursRoute,
+} as any)
 const JoueursPlayerSlugRoute = JoueursPlayerSlugRouteImport.update({
   id: '/$playerSlug',
   path: '/$playerSlug',
   getParentRoute: () => JoueursRoute,
+} as any)
+const MatchsIndexRoute = MatchsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => MatchsRoute,
 } as any)
 const MatchsMatchIdRoute = MatchsMatchIdRouteImport.update({
   id: '/$matchId',
@@ -89,19 +107,22 @@ export interface FileRoutesByFullPath {
   '/clubs/$clubSlug': typeof ClubsClubSlugRoute
   '/joueurs/$playerSlug': typeof JoueursPlayerSlugRoute
   '/matchs/$matchId': typeof MatchsMatchIdRoute
+  '/clubs/': typeof ClubsIndexRoute
+  '/joueurs/': typeof JoueursIndexRoute
+  '/matchs/': typeof MatchsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/administration': typeof AdministrationRoute
   '/cartes': typeof CartesRoute
-  '/clubs': typeof ClubsRouteWithChildren
   '/competition': typeof CompetitionRoute
-  '/joueurs': typeof JoueursRouteWithChildren
-  '/matchs': typeof MatchsRouteWithChildren
   '/recherche': typeof RechercheRoute
   '/clubs/$clubSlug': typeof ClubsClubSlugRoute
   '/joueurs/$playerSlug': typeof JoueursPlayerSlugRoute
   '/matchs/$matchId': typeof MatchsMatchIdRoute
+  '/clubs': typeof ClubsIndexRoute
+  '/joueurs': typeof JoueursIndexRoute
+  '/matchs': typeof MatchsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -116,6 +137,9 @@ export interface FileRoutesById {
   '/clubs/$clubSlug': typeof ClubsClubSlugRoute
   '/joueurs/$playerSlug': typeof JoueursPlayerSlugRoute
   '/matchs/$matchId': typeof MatchsMatchIdRoute
+  '/clubs/': typeof ClubsIndexRoute
+  '/joueurs/': typeof JoueursIndexRoute
+  '/matchs/': typeof MatchsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -131,19 +155,22 @@ export interface FileRouteTypes {
     | '/clubs/$clubSlug'
     | '/joueurs/$playerSlug'
     | '/matchs/$matchId'
+    | '/clubs/'
+    | '/joueurs/'
+    | '/matchs/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/administration'
     | '/cartes'
-    | '/clubs'
     | '/competition'
-    | '/joueurs'
-    | '/matchs'
     | '/recherche'
     | '/clubs/$clubSlug'
     | '/joueurs/$playerSlug'
     | '/matchs/$matchId'
+    | '/clubs'
+    | '/joueurs'
+    | '/matchs'
   id:
     | '__root__'
     | '/'
@@ -157,6 +184,9 @@ export interface FileRouteTypes {
     | '/clubs/$clubSlug'
     | '/joueurs/$playerSlug'
     | '/matchs/$matchId'
+    | '/clubs/'
+    | '/joueurs/'
+    | '/matchs/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -228,6 +258,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RechercheRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/clubs/': {
+      id: '/clubs/'
+      path: '/'
+      fullPath: '/clubs/'
+      preLoaderRoute: typeof ClubsIndexRouteImport
+      parentRoute: typeof ClubsRoute
+    }
     '/clubs/$clubSlug': {
       id: '/clubs/$clubSlug'
       path: '/$clubSlug'
@@ -235,12 +272,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ClubsClubSlugRouteImport
       parentRoute: typeof ClubsRoute
     }
+    '/joueurs/': {
+      id: '/joueurs/'
+      path: '/'
+      fullPath: '/joueurs/'
+      preLoaderRoute: typeof JoueursIndexRouteImport
+      parentRoute: typeof JoueursRoute
+    }
     '/joueurs/$playerSlug': {
       id: '/joueurs/$playerSlug'
       path: '/$playerSlug'
       fullPath: '/joueurs/$playerSlug'
       preLoaderRoute: typeof JoueursPlayerSlugRouteImport
       parentRoute: typeof JoueursRoute
+    }
+    '/matchs/': {
+      id: '/matchs/'
+      path: '/'
+      fullPath: '/matchs/'
+      preLoaderRoute: typeof MatchsIndexRouteImport
+      parentRoute: typeof MatchsRoute
     }
     '/matchs/$matchId': {
       id: '/matchs/$matchId'
@@ -254,20 +305,24 @@ declare module '@tanstack/react-router' {
 
 interface ClubsRouteChildren {
   ClubsClubSlugRoute: typeof ClubsClubSlugRoute
+  ClubsIndexRoute: typeof ClubsIndexRoute
 }
 
 const ClubsRouteChildren: ClubsRouteChildren = {
   ClubsClubSlugRoute: ClubsClubSlugRoute,
+  ClubsIndexRoute: ClubsIndexRoute,
 }
 
 const ClubsRouteWithChildren = ClubsRoute._addFileChildren(ClubsRouteChildren)
 
 interface JoueursRouteChildren {
   JoueursPlayerSlugRoute: typeof JoueursPlayerSlugRoute
+  JoueursIndexRoute: typeof JoueursIndexRoute
 }
 
 const JoueursRouteChildren: JoueursRouteChildren = {
   JoueursPlayerSlugRoute: JoueursPlayerSlugRoute,
+  JoueursIndexRoute: JoueursIndexRoute,
 }
 
 const JoueursRouteWithChildren =
@@ -275,10 +330,12 @@ const JoueursRouteWithChildren =
 
 interface MatchsRouteChildren {
   MatchsMatchIdRoute: typeof MatchsMatchIdRoute
+  MatchsIndexRoute: typeof MatchsIndexRoute
 }
 
 const MatchsRouteChildren: MatchsRouteChildren = {
   MatchsMatchIdRoute: MatchsMatchIdRoute,
+  MatchsIndexRoute: MatchsIndexRoute,
 }
 
 const MatchsRouteWithChildren =

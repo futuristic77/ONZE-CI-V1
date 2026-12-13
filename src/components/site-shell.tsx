@@ -1,5 +1,5 @@
 import { Link, useRouterState } from '@tanstack/react-router'
-import { Activity, ArrowUpRight, ClipboardList, Home, Search, Shield, Trophy } from 'lucide-react'
+import { Activity, ArrowUpRight, ClipboardList, Home, Layers3, Search, Shield, Trophy, UserRound } from 'lucide-react'
 import { useRef, type ReactNode } from 'react'
 
 const sections = [
@@ -7,6 +7,8 @@ const sections = [
   { to: '/matchs', label: 'Matchs', icon: Activity },
   { to: '/competition', label: 'Classement', icon: Trophy },
   { to: '/clubs', label: 'Clubs', icon: Shield },
+  { to: '/joueurs', label: 'Joueurs', icon: UserRound },
+  { to: '/cartes', label: 'Cartes', icon: Layers3 },
   { to: '/recherche', label: 'Recherche', icon: Search },
 ] as const
 
