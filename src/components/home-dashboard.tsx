@@ -21,8 +21,8 @@ export function HomeDashboard() {
         <aside className="home-integrity" aria-label="État de publication">
           <div className="integrity-icon"><ShieldCheck aria-hidden="true" size={24} /></div>
           <p className="eyebrow">ENGAGEMENT ÉDITORIAL</p>
-          <h2>Pas de faux scores.<br />Pas de profils inventés.</h2>
-          <p>Les aperçus vides sont intentionnels. Chaque donnée sportive attend une source et une validation avant publication.</p>
+          <h2>Données réelles.<br />Toujours sourcées.</h2>
+          <p>Les fiches clubs et joueurs d’exemple sont explicitement fictives. Toute donnée réelle attend une source et une validation avant publication.</p>
           <span className="integrity-status"><span /> Données vérifiées en attente</span>
         </aside>
       </section>
@@ -32,7 +32,7 @@ export function HomeDashboard() {
         <div className="home-section-grid">{sections.map(({ to, label, description, icon: Icon }) => <Link to={to} className="home-section-card" key={to}><span className="home-card-icon"><Icon aria-hidden="true" size={20} /></span><span className="home-card-title">{label}</span><span className="home-card-description">{description}</span><span className="home-card-empty"><ClipboardList aria-hidden="true" size={14} /> Aucune donnée publiée</span><span className="home-card-arrow" aria-hidden="true"><ArrowRight size={17} /></span></Link>)}</div>
       </section>
 
-      <section className="demo-disclaimer"><ShieldCheck aria-hidden="true" size={18} /><p><strong>Démonstration sans données sportives fictives.</strong> Le classement, les résultats, les clubs et les profils ne sont pas simulés ni présentés comme officiels.</p></section>
+      <section className="demo-disclaimer"><ShieldCheck aria-hidden="true" size={18} /><p><strong>Les fiches clubs et joueurs sont fictives et balisées Démo.</strong> Aucun nom, résultat ou statistique de club réel n’est simulé ni présenté comme officiel.</p></section>
     </div>
   )
 }

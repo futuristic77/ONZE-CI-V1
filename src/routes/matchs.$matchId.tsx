@@ -3,5 +3,10 @@ import { MatchDetailPage } from '@/components/matches-page'
 
 export const Route = createFileRoute('/matchs/$matchId')({
   head: () => ({ meta: [{ title: 'Fiche match — ONZE CI' }] }),
-  component: MatchDetailPage,
+  component: MatchRoutePage,
 })
+
+function MatchRoutePage() {
+  const { matchId } = Route.useParams()
+  return <MatchDetailPage matchId={matchId} />
+}
