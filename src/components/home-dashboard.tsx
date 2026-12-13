@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, ChevronRight, CirclePlay, MapPin } from 'lucide-react'
+import { ArrowRight, ChevronRight, MapPin } from 'lucide-react'
 import { ClubCrestBadge, StadiumOutlineIcon } from '@/components/onze-visuals'
 import { CLUBS, FIXTURES, NEWS_ITEMS, PLAYERS, STANDINGS_BY_MODE, getClubBySlug, getPlayerThumbnailUrl } from '@/lib/onze-data'
 
@@ -20,29 +20,6 @@ export function HomeDashboard() {
 
   return (
     <div className="page-shell">
-      {/* SCREEN 1 HERO BANNER (1000103111.jpg) */}
-      <section className="home-hero-banner" aria-label="À la une">
-        <div className="home-hero-content">
-          <div className="home-hero-badges">
-            <span className="hero-badge-green">À LA UNE</span>
-            <span className="hero-badge-amber">DIRECT - LIGUE 1 LONACI</span>
-          </div>
-          <p>
-            Suivez en exclusivité toute l&apos;actualité, les matchs en direct, les coulisses et
-            l&apos;évolution du football ivoirien.
-          </p>
-          <div className="home-hero-cta-row">
-            <Link to="/matchs/$matchId" params={{ matchId: 'asec-afad-j12' }} className="btn-green">
-              <CirclePlay size={16} />
-              <span>Voir le direct</span>
-            </Link>
-            <Link to="/matchs/$matchId" params={{ matchId: leadMatch.id }} className="btn-glass-dark">
-              <span>Lire l&apos;analyse</span>
-            </Link>
-          </div>
-        </div>
-      </section>
-
       {/* SCREEN 1 MATCHS À LA UNE (1000103116.jpg exact fidelity) */}
       <section className="home-matches-strip" aria-labelledby="home-matches-title">
         <div className="section-header-row">
@@ -213,30 +190,9 @@ export function HomeDashboard() {
         </div>
       </section>
 
-      <section className="mobile-home-standings" aria-labelledby="mobile-home-standings-title">
-        <div className="section-header-row">
-          <h2 id="mobile-home-standings-title" className="section-title">Classement</h2>
-          <Link to="/competition" className="section-more-link">Tout voir <ChevronRight size={15} /></Link>
-        </div>
-        <div className="mobile-home-standings-list">
-          {compactStandings.slice(0, 3).map((row) => {
-            const club = getClubBySlug(row.clubSlug)
-            return (
-              <Link key={row.clubSlug} to="/clubs/$clubSlug" params={{ clubSlug: row.clubSlug }} className="mobile-home-standing-row">
-                <span className="tabular-nums">{row.rank}</span>
-                <ClubCrestBadge club={club} size={24} />
-                <strong>{row.clubName}</strong>
-                <span className="tabular-nums">{row.points} pts</span>
-              </Link>
-            )
-          })}
-        </div>
-      </section>
-
-      {/* DESKTOP SECONDARY SECTIONS (Hidden on mobile so Screen 1 matches 1000103111.jpg strictly) */}
-      <section className="home-main-grid home-secondary-desktop" aria-label="Actualités, classement, joueurs et clubs">
+      <section className="home-main-grid" aria-label="Classement, clubs, joueurs et actualités">
         <div className="home-col-stack">
-          <article className="section-card">
+          <article className="section-card home-section-news">
             <div className="section-header-row">
               <h2 className="section-title">ÉDITORIAL &amp; ACTUALITÉS</h2>
               <Link to="/matchs" className="section-more-link">
@@ -280,7 +236,7 @@ export function HomeDashboard() {
             </div>
           </article>
 
-          <article className="section-card">
+          <article className="section-card home-section-players">
             <div className="section-header-row">
               <h2 className="section-title">JOUEURS À SUIVRE</h2>
               <Link to="/joueurs" className="section-more-link">
@@ -344,7 +300,7 @@ export function HomeDashboard() {
         </div>
 
         <div className="home-col-stack">
-          <article className="section-card liquid-glass">
+          <article className="section-card liquid-glass home-section-standings">
             <div className="section-header-row">
               <h2 className="section-title">CLASSEMENT EN BREF</h2>
               <Link to="/competition" className="section-more-link">
@@ -392,7 +348,7 @@ export function HomeDashboard() {
             </div>
           </article>
 
-          <article className="section-card">
+          <article className="section-card home-section-clubs">
             <div className="section-header-row">
               <h2 className="section-title">CLUBS À DÉCOUVRIR</h2>
               <Link to="/clubs" className="section-more-link">
