@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 const MIN_SYNC_TOKEN_LENGTH = 16
 const MAX_SYNC_TOKEN_LENGTH = 512
 const MAX_API_KEY_LENGTH = 512
+const MAX_REQUEST_BODY_BYTES = 256
 const SYNC_FUNCTION_TIMEOUT_MS = 55_000
 
 function json(data: unknown, status = 200) {
@@ -48,6 +49,41 @@ export const Route = createFileRoute('/api/sync-ligue1')({
           return json({ error: 'Non autorisé.' }, 401)
         }
 
+        const contentLength = Number(request.headers.get('content-length'))
+        if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BODY_BYTES) {
+          return json({ error: 'Corps de requête trop volumineux.' }, 413)
+        }
+
+        let bodyText: string
+        try {
+          bodyText = await request.text()
+        } catch {
+          return json({ error: 'Corps de requête invalide.' }, 400)
+        }
+        if (new TextEncoder().encode(bodyText).byteLength > MAX_REQUEST_BODY_BYTES) {
+          return json({ error: 'Corps de requête trop volumineux.' }, 413)
+        }
+
+        let body: unknown = {}
+        if (bodyText.trim()) {
+          try {
+            body = JSON.parse(bodyText)
+          } catch {
+            return json({ error: 'JSON invalide.' }, 400)
+          }
+        }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return json({ error: 'Corps de requête invalide.' }, 400)
+        }
+        const options = body as Record<string, unknown>
+        if (
+          Object.keys(options).some((key) => key !== 'dryRun')
+          || (options.dryRun !== undefined && typeof options.dryRun !== 'boolean')
+        ) {
+          return json({ error: 'Seul le paramètre dryRun est autorisé.' }, 400)
+        }
+        const dryRun = options.dryRun !== false
+
         const apiKey = process.env.API_FOOTBALL_KEY ?? ''
         const supabaseUrl = process.env.SUPABASE_URL ?? ''
         const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? ''
@@ -79,6 +115,7 @@ export const Route = createFileRoute('/api/sync-ligue1')({
               apikey: serviceRoleKey,
               'content-type': 'application/json',
               'x-api-football-key': apiKey,
+              'x-onze-sync-dry-run': String(dryRun),
             },
             body: '{}',
             signal: AbortSignal.timeout(SYNC_FUNCTION_TIMEOUT_MS),

@@ -2,8 +2,9 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const API_BASE = "https://v3.football.api-sports.io";
 const PROVIDER = "api-football";
-const EXPECTED_LEAGUE_ID = 123;
+const EXPECTED_LEAGUE_ID = 386;
 const EXPECTED_LEAGUE_NAME = "ligue 1";
+const EXPECTED_SEASON = 2026;
 const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_API_REQUESTS = 45;
 const MAX_PAGES_PER_RESOURCE = 30;
@@ -169,6 +170,7 @@ Deno.serve(async (request) => {
   let fixturesUpserted = 0;
   let standingsUpserted = 0;
   let stage = "création du journal";
+  const dryRun = request.headers.get("x-onze-sync-dry-run") !== "false";
 
   const beforeApiRequest = () => {
     if (requestsMade >= MAX_API_REQUESTS) throw new Error("API request budget exceeded.");
@@ -176,6 +178,104 @@ Deno.serve(async (request) => {
   };
 
   try {
+    {
+      stage = "validation en lecture seule de la Ligue 1 LONACI";
+      const leagueEntries = await apiGetAllPages(
+        `/leagues?id=${EXPECTED_LEAGUE_ID}`,
+        apiKey,
+        beforeApiRequest,
+      );
+      const leagueEntry = leagueEntries.find((entry) => {
+        const league = asObject(entry.league);
+        const country = asObject(entry.country);
+        return asNumber(league.id) === EXPECTED_LEAGUE_ID
+          && normalizeName(league.name) === EXPECTED_LEAGUE_NAME
+          && isIvoryCoast(country.name);
+      });
+      if (!leagueEntry) {
+        return json({
+          ok: false,
+          dryRun: true,
+          writesPerformed: false,
+          error: "L’API ne confirme pas la Ligue 1 LONACI (ID 386).",
+        }, 502);
+      }
+
+      const league = asObject(leagueEntry.league);
+      const country = asObject(leagueEntry.country);
+      const seasons = Array.isArray(leagueEntry.seasons)
+        ? leagueEntry.seasons.filter(isObject)
+        : [];
+      const selectedSeason = seasons.find((item) =>
+        item.year === EXPECTED_SEASON && item.current === true
+      );
+      if (!selectedSeason) {
+        return json({
+          ok: false,
+          dryRun: true,
+          writesPerformed: false,
+          error: "La saison 2026 n’apparaît pas dans le catalogue API-Football.",
+        }, 502);
+      }
+
+      beforeApiRequest();
+      const seasonProbeResponse = await fetch(
+        `${API_BASE}/leagues?id=${EXPECTED_LEAGUE_ID}&season=${EXPECTED_SEASON}`,
+        {
+          headers: { "x-apisports-key": apiKey },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        },
+      );
+      let seasonProbeBody: unknown;
+      try {
+        seasonProbeBody = await seasonProbeResponse.json();
+      } catch {
+        return json({
+          ok: false,
+          dryRun: true,
+          writesPerformed: false,
+          error: "API-Football a retourné une réponse invalide pour la saison 2026.",
+        }, 502);
+      }
+      const seasonProbe = asObject(seasonProbeBody);
+      const probeErrors = seasonProbe.errors;
+      const hasProbeErrors = Array.isArray(probeErrors)
+        ? probeErrors.length > 0
+        : isObject(probeErrors)
+        ? Object.keys(probeErrors).length > 0
+        : Boolean(probeErrors);
+      const planRestricted = isObject(probeErrors)
+        && Object.values(probeErrors).some((value) => typeof value === "string" && /plan|access/i.test(value));
+      const seasonDataAccessible = seasonProbeResponse.ok
+        && !hasProbeErrors
+        && Array.isArray(seasonProbe.response)
+        && seasonProbe.response.length > 0;
+
+      const validationResult = {
+        ok: true,
+        dryRun,
+        writesPerformed: false,
+        outcome: seasonDataAccessible
+          ? "ready"
+          : planRestricted
+          ? "provider_plan_restricted"
+          : "provider_unavailable",
+        competition: {
+          name: String(league.name),
+          country: String(country.name),
+          leagueId: EXPECTED_LEAGUE_ID,
+        },
+        season: EXPECTED_SEASON,
+        seasonListedInCatalog: true,
+        seasonDataAccessible,
+        providerRestriction: planRestricted ? "API-Football plan does not permit season 2026" : null,
+        apiHttpStatus: seasonProbeResponse.status,
+        requestsMade,
+      };
+      if (dryRun) return json(validationResult);
+      if (!seasonDataAccessible) return json(validationResult, 503);
+    }
+
     const { data: run, error: runError } = await supabase
       .from("football_sync_runs")
       .insert({ status: "running", provider: PROVIDER })
@@ -199,7 +299,7 @@ Deno.serve(async (request) => {
     });
 
     if (!leagueEntry) {
-      throw new Error("L’ID 123 ne correspond pas à Ivory Coast – Ligue 1 dans le catalogue API-Football.");
+      throw new Error("L’ID 386 ne correspond pas à Ivory Coast – Ligue 1 dans le catalogue API-Football.");
     }
 
     const league = asObject(leagueEntry.league);
@@ -207,9 +307,11 @@ Deno.serve(async (request) => {
     const seasons = Array.isArray(leagueEntry.seasons)
       ? leagueEntry.seasons.filter(isObject)
       : [];
-    const selectedSeason = seasons.find((item) => item.current === true);
+    const selectedSeason = seasons.find((item) =>
+        item.year === EXPECTED_SEASON && item.current === true
+      );
     if (!selectedSeason || !Number.isSafeInteger(selectedSeason.year)) {
-      throw new Error("La saison courante de la Ligue 1 (ID 123) n’est pas confirmée par l’API.");
+      throw new Error("La saison 2026 de la Ligue 1 (ID 386) n’est pas confirmée par l’API.");
     }
 
     const leagueId = asNumber(league.id);
