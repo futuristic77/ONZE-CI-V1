@@ -1,0 +1,102 @@
+import { createFileRoute } from '@tanstack/react-router'
+
+const MIN_SYNC_TOKEN_LENGTH = 16
+const MAX_SYNC_TOKEN_LENGTH = 512
+const MAX_API_KEY_LENGTH = 512
+const SYNC_FUNCTION_TIMEOUT_MS = 55_000
+
+function json(data: unknown, status = 200) {
+  return Response.json(data, {
+    status,
+    headers: { 'cache-control': 'no-store' },
+  })
+}
+
+function isValidSyncToken(value: string) {
+  return value.length >= MIN_SYNC_TOKEN_LENGTH
+    && value.length <= MAX_SYNC_TOKEN_LENGTH
+    && /^[A-Za-z0-9_-]+$/.test(value)
+}
+
+function constantTimeEqual(expected: string, actual: string) {
+  if (expected.length > MAX_SYNC_TOKEN_LENGTH || actual.length > MAX_SYNC_TOKEN_LENGTH) return false
+
+  const encoder = new TextEncoder()
+  const expectedBytes = encoder.encode(expected)
+  const actualBytes = encoder.encode(actual)
+  if (expectedBytes.length > MAX_SYNC_TOKEN_LENGTH || actualBytes.length > MAX_SYNC_TOKEN_LENGTH) return false
+
+  let difference = expectedBytes.length ^ actualBytes.length
+  for (let index = 0; index < MAX_SYNC_TOKEN_LENGTH; index += 1) {
+    difference |= (expectedBytes[index] ?? 0) ^ (actualBytes[index] ?? 0)
+  }
+
+  return difference === 0
+}
+
+export const Route = createFileRoute('/api/sync-ligue1')({
+  server: {
+    handlers: {
+      POST: async ({ request }) => {
+        const expectedToken = process.env.ONZE_SYNC_TOKEN ?? ''
+        if (!isValidSyncToken(expectedToken)) {
+          return json({ error: 'La synchronisation n’est pas configurée.' }, 503)
+        }
+
+        const providedToken = request.headers.get('x-onze-sync-token') ?? ''
+        if (!constantTimeEqual(expectedToken, providedToken)) {
+          return json({ error: 'Non autorisé.' }, 401)
+        }
+
+        const apiKey = process.env.API_FOOTBALL_KEY ?? ''
+        const supabaseUrl = process.env.SUPABASE_URL ?? ''
+        const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? ''
+        if (
+          !apiKey
+          || apiKey.length > MAX_API_KEY_LENGTH
+          || /\s/.test(apiKey)
+          || !supabaseUrl
+          || !serviceRoleKey
+        ) {
+          return json({ error: 'La synchronisation n’est pas configurée.' }, 503)
+        }
+
+        let functionUrl: URL
+        try {
+          functionUrl = new URL('/functions/v1/sync-ligue1', supabaseUrl)
+        } catch {
+          return json({ error: 'La synchronisation n’est pas configurée.' }, 503)
+        }
+        if (functionUrl.protocol !== 'https:') {
+          return json({ error: 'La synchronisation n’est pas configurée.' }, 503)
+        }
+
+        try {
+          const response = await fetch(functionUrl, {
+            method: 'POST',
+            headers: {
+              authorization: `Bearer ${serviceRoleKey}`,
+              apikey: serviceRoleKey,
+              'content-type': 'application/json',
+              'x-api-football-key': apiKey,
+            },
+            body: '{}',
+            signal: AbortSignal.timeout(SYNC_FUNCTION_TIMEOUT_MS),
+            cache: 'no-store',
+          })
+
+          const responseBody = await response.text()
+          return new Response(responseBody, {
+            status: response.status,
+            headers: {
+              'content-type': response.headers.get('content-type') ?? 'application/json; charset=utf-8',
+              'cache-control': 'no-store',
+            },
+          })
+        } catch {
+          return json({ error: 'Impossible de joindre le service de synchronisation.' }, 502)
+        }
+      },
+    },
+  },
+})

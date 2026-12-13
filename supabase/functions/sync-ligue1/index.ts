@@ -8,8 +8,6 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_API_REQUESTS = 45;
 const MAX_PAGES_PER_RESOURCE = 30;
 const UPSERT_BATCH_SIZE = 100;
-const MIN_SYNC_TOKEN_LENGTH = 64;
-const MAX_SYNC_TOKEN_LENGTH = 512;
 
 type Json = Record<string, unknown>;
 
@@ -43,22 +41,6 @@ function asNumber(value: unknown, fallback = 0): number {
 
 function asNullableString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
-}
-
-function constantTimeEqual(expected: string, actual: string): boolean {
-  if (expected.length > MAX_SYNC_TOKEN_LENGTH || actual.length > MAX_SYNC_TOKEN_LENGTH) return false;
-
-  const encoder = new TextEncoder();
-  const expectedBytes = encoder.encode(expected);
-  const actualBytes = encoder.encode(actual);
-  if (expectedBytes.length > MAX_SYNC_TOKEN_LENGTH || actualBytes.length > MAX_SYNC_TOKEN_LENGTH) return false;
-  let difference = expectedBytes.length ^ actualBytes.length;
-
-  for (let index = 0; index < MAX_SYNC_TOKEN_LENGTH; index += 1) {
-    difference |= (expectedBytes[index] ?? 0) ^ (actualBytes[index] ?? 0);
-  }
-
-  return difference === 0;
 }
 
 function normalizeName(value: unknown): string {
@@ -164,34 +146,18 @@ function splitIntoBatches<T>(rows: T[], batchSize: number): T[][] {
 Deno.serve(async (request) => {
   if (request.method !== "POST") return json({ error: "Méthode POST requise." }, 405);
 
-  let expectedToken: string;
-  try {
-    expectedToken = requiredEnv("ONZE_SYNC_TOKEN");
-    if (
-      expectedToken.length < MIN_SYNC_TOKEN_LENGTH
-      || expectedToken.length > MAX_SYNC_TOKEN_LENGTH
-      || !/^[A-Za-z0-9_-]+$/.test(expectedToken)
-    ) {
-      return json({ error: "La synchronisation n’est pas configurée." }, 503);
-    }
-  } catch {
+  const apiKey = request.headers.get("x-api-football-key") ?? "";
+  if (!apiKey || apiKey.length > 512 || /\s/.test(apiKey)) {
     return json({ error: "La synchronisation n’est pas configurée." }, 503);
   }
 
-  const providedToken = request.headers.get("x-onze-sync-token") ?? "";
-  if (!constantTimeEqual(expectedToken, providedToken)) {
-    return json({ error: "Non autorisé." }, 401);
-  }
-
   let supabase: ReturnType<typeof createClient>;
-  let apiKey: string;
   try {
     supabase = createClient(
       requiredEnv("SUPABASE_URL"),
       requiredEnv("SUPABASE_SERVICE_ROLE_KEY"),
       { auth: { persistSession: false, autoRefreshToken: false } },
     );
-    apiKey = requiredEnv("API_FOOTBALL_KEY");
   } catch {
     return json({ error: "La synchronisation n’est pas configurée." }, 503);
   }
