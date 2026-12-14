@@ -2,7 +2,6 @@ import { createFileRoute } from '@tanstack/react-router'
 
 const MIN_SYNC_TOKEN_LENGTH = 16
 const MAX_SYNC_TOKEN_LENGTH = 512
-const MAX_API_KEY_LENGTH = 512
 const MAX_REQUEST_BODY_BYTES = 256
 const SYNC_FUNCTION_TIMEOUT_MS = 55_000
 
@@ -86,16 +85,9 @@ export const Route = createFileRoute('/api/sync-ligue1')({
         const dryRun = options.dryRun !== false
         const season = typeof options.season === 'number' ? options.season : 2026
 
-        const apiKey = process.env.API_FOOTBALL_KEY ?? ''
         const supabaseUrl = process.env.SUPABASE_URL ?? ''
         const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? ''
-        if (
-          !apiKey
-          || apiKey.length > MAX_API_KEY_LENGTH
-          || /\s/.test(apiKey)
-          || !supabaseUrl
-          || !serviceRoleKey
-        ) {
+        if (!supabaseUrl || !serviceRoleKey) {
           return json({ error: 'La synchronisation n’est pas configurée.' }, 503)
         }
 
@@ -116,7 +108,7 @@ export const Route = createFileRoute('/api/sync-ligue1')({
               authorization: `Bearer ${serviceRoleKey}`,
               apikey: serviceRoleKey,
               'content-type': 'application/json',
-              'x-api-football-key': apiKey,
+              'x-onze-sync-token': expectedToken,
               'x-onze-sync-dry-run': String(dryRun),
               'x-onze-sync-season': String(season),
             },

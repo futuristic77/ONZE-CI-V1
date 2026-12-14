@@ -399,10 +399,56 @@ function splitIntoBatches<T>(rows: T[], batchSize: number): T[][] {
   return batches;
 }
 
+const MIN_SYNC_TOKEN_LENGTH = 16;
+const MAX_SYNC_TOKEN_LENGTH = 512;
+
+function isValidSyncToken(value: string) {
+  return value.length >= MIN_SYNC_TOKEN_LENGTH
+    && value.length <= MAX_SYNC_TOKEN_LENGTH
+    && /^[A-Za-z0-9_-]+$/.test(value);
+}
+
+function constantTimeEqual(expected: string, actual: string) {
+  if (expected.length > MAX_SYNC_TOKEN_LENGTH || actual.length > MAX_SYNC_TOKEN_LENGTH) return false;
+
+  const encoder = new TextEncoder();
+  const expectedBytes = encoder.encode(expected);
+  const actualBytes = encoder.encode(actual);
+  if (expectedBytes.length > MAX_SYNC_TOKEN_LENGTH || actualBytes.length > MAX_SYNC_TOKEN_LENGTH) return false;
+
+  let difference = expectedBytes.length ^ actualBytes.length;
+  for (let index = 0; index < MAX_SYNC_TOKEN_LENGTH; index += 1) {
+    difference |= (expectedBytes[index] ?? 0) ^ (actualBytes[index] ?? 0);
+  }
+
+  return difference === 0;
+}
+
 Deno.serve(async (request) => {
   const dryRun = request.headers.get("x-onze-sync-dry-run") !== "false";
   const dryRunFailure = (error: string, stage: string, status: number) =>
     json({ ok: false, dryRun, writesPerformed: false, error, stage }, status);
+
+  let expectedSyncToken = "";
+  try {
+    expectedSyncToken = Deno.env.get("ONZE_SYNC_TOKEN") ?? "";
+  } catch {
+    return dryRunFailure("Secret serveur ONZE_SYNC_TOKEN manquant ou inaccessible.", "configuration du serveur", 503);
+  }
+  if (!isValidSyncToken(expectedSyncToken)) {
+    return dryRunFailure("Secret serveur ONZE_SYNC_TOKEN manquant ou invalide.", "configuration du serveur", 503);
+  }
+
+  const providedSyncToken = request.headers.get("x-onze-sync-token") ?? "";
+  if (!constantTimeEqual(expectedSyncToken, providedSyncToken)) {
+    return json({
+      ok: false,
+      dryRun,
+      writesPerformed: false,
+      error: "Non autorisé.",
+      stage: "autorisation",
+    }, 401);
+  }
 
   if (request.method !== "POST") {
     return dryRunFailure("Méthode POST requise.", "validation de la requête", 405);
@@ -471,7 +517,7 @@ Deno.serve(async (request) => {
       if (!leagueEntry) {
         return json({
           ok: false,
-          dryRun: true,
+          dryRun,
           writesPerformed: false,
           error: "L’API ne confirme pas la Ligue 1 LONACI (ID 386).",
         }, 502);
@@ -488,7 +534,7 @@ Deno.serve(async (request) => {
       if (!selectedSeason) {
         return json({
           ok: false,
-          dryRun: true,
+          dryRun,
           writesPerformed: false,
           error: `La saison ${season} n’apparaît pas dans le catalogue API-Football.`,
         }, 502);
