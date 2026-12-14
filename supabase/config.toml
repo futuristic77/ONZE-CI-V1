@@ -1,0 +1,2 @@
+[functions.sync-ligue1]
+verify_jwt = true

@@ -3,10 +3,23 @@ import { nitro } from 'nitro/vite'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 
-export default defineConfig({
-  plugins: [
+const SERVER_ONLY_ENV_KEYS = [
+  'API_FOOTBALL_KEY',
+  'ONZE_SYNC_TOKEN',
+  'SUPABASE_URL',
+  'SUPABASE_SERVICE_ROLE_KEY',
+] as const
+
+export default defineConfig(({ mode }) => {
+  const fileEnv = loadEnv(mode, process.cwd(), '')
+  for (const key of SERVER_ONLY_ENV_KEYS) {
+    if (!process.env[key] && fileEnv[key]) process.env[key] = fileEnv[key]
+  }
+
+  return {
+    plugins: [
     tanstackStart(),
     nitro({
       routeRules: {
@@ -68,4 +81,5 @@ export default defineConfig({
     alias: { '@': new URL('./src', import.meta.url).pathname },
   },
   server: { host: '0.0.0.0', port: 3000, allowedHosts: true },
+  }
 })

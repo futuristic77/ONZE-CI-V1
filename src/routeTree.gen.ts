@@ -17,6 +17,7 @@ import { Route as CompetitionRouteImport } from './routes/competition'
 import { Route as JoueursRouteImport } from './routes/joueurs'
 import { Route as MatchsRouteImport } from './routes/matchs'
 import { Route as RechercheRouteImport } from './routes/recherche'
+import { Route as ApiSyncLigue1RouteImport } from './routes/api.sync-ligue1'
 import { Route as ClubsClubSlugRouteImport } from './routes/clubs.$clubSlug'
 import { Route as JoueursPlayerSlugRouteImport } from './routes/joueurs.$playerSlug'
 import { Route as MatchsMatchIdRouteImport } from './routes/matchs.$matchId'
@@ -61,6 +62,11 @@ const RechercheRoute = RechercheRouteImport.update({
   path: '/recherche',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSyncLigue1Route = ApiSyncLigue1RouteImport.update({
+  id: '/api/sync-ligue1',
+  path: '/api/sync-ligue1',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ClubsClubSlugRoute = ClubsClubSlugRouteImport.update({
   id: '/$clubSlug',
   path: '/$clubSlug',
@@ -86,6 +92,7 @@ export interface FileRoutesByFullPath {
   '/joueurs': typeof JoueursRouteWithChildren
   '/matchs': typeof MatchsRouteWithChildren
   '/recherche': typeof RechercheRoute
+  '/api/sync-ligue1': typeof ApiSyncLigue1Route
   '/clubs/$clubSlug': typeof ClubsClubSlugRoute
   '/joueurs/$playerSlug': typeof JoueursPlayerSlugRoute
   '/matchs/$matchId': typeof MatchsMatchIdRoute
@@ -99,6 +106,7 @@ export interface FileRoutesByTo {
   '/joueurs': typeof JoueursRouteWithChildren
   '/matchs': typeof MatchsRouteWithChildren
   '/recherche': typeof RechercheRoute
+  '/api/sync-ligue1': typeof ApiSyncLigue1Route
   '/clubs/$clubSlug': typeof ClubsClubSlugRoute
   '/joueurs/$playerSlug': typeof JoueursPlayerSlugRoute
   '/matchs/$matchId': typeof MatchsMatchIdRoute
@@ -113,6 +121,7 @@ export interface FileRoutesById {
   '/joueurs': typeof JoueursRouteWithChildren
   '/matchs': typeof MatchsRouteWithChildren
   '/recherche': typeof RechercheRoute
+  '/api/sync-ligue1': typeof ApiSyncLigue1Route
   '/clubs/$clubSlug': typeof ClubsClubSlugRoute
   '/joueurs/$playerSlug': typeof JoueursPlayerSlugRoute
   '/matchs/$matchId': typeof MatchsMatchIdRoute
@@ -128,6 +137,7 @@ export interface FileRouteTypes {
     | '/joueurs'
     | '/matchs'
     | '/recherche'
+    | '/api/sync-ligue1'
     | '/clubs/$clubSlug'
     | '/joueurs/$playerSlug'
     | '/matchs/$matchId'
@@ -141,6 +151,7 @@ export interface FileRouteTypes {
     | '/joueurs'
     | '/matchs'
     | '/recherche'
+    | '/api/sync-ligue1'
     | '/clubs/$clubSlug'
     | '/joueurs/$playerSlug'
     | '/matchs/$matchId'
@@ -154,6 +165,7 @@ export interface FileRouteTypes {
     | '/joueurs'
     | '/matchs'
     | '/recherche'
+    | '/api/sync-ligue1'
     | '/clubs/$clubSlug'
     | '/joueurs/$playerSlug'
     | '/matchs/$matchId'
@@ -168,6 +180,7 @@ export interface RootRouteChildren {
   JoueursRoute: typeof JoueursRouteWithChildren
   MatchsRoute: typeof MatchsRouteWithChildren
   RechercheRoute: typeof RechercheRoute
+  ApiSyncLigue1Route: typeof ApiSyncLigue1Route
 }
 
 declare module '@tanstack/react-router' {
@@ -226,6 +239,13 @@ declare module '@tanstack/react-router' {
       path: '/recherche'
       fullPath: '/recherche'
       preLoaderRoute: typeof RechercheRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/sync-ligue1': {
+      id: '/api/sync-ligue1'
+      path: '/api/sync-ligue1'
+      fullPath: '/api/sync-ligue1'
+      preLoaderRoute: typeof ApiSyncLigue1RouteImport
       parentRoute: typeof rootRouteImport
     }
     '/clubs/$clubSlug': {
@@ -293,6 +313,7 @@ const rootRouteChildren: RootRouteChildren = {
   JoueursRoute: JoueursRouteWithChildren,
   MatchsRoute: MatchsRouteWithChildren,
   RechercheRoute: RechercheRoute,
+  ApiSyncLigue1Route: ApiSyncLigue1Route,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
