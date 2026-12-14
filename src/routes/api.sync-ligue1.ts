@@ -87,7 +87,8 @@ export const Route = createFileRoute('/api/sync-ligue1')({
 
         const supabaseUrl = process.env.SUPABASE_URL ?? ''
         const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? ''
-        if (!supabaseUrl || !serviceRoleKey) {
+        const apiFootballKey = process.env.API_FOOTBALL_KEY ?? ''
+        if (!supabaseUrl || !serviceRoleKey || !apiFootballKey || /\s/.test(apiFootballKey)) {
           return json({ error: 'La synchronisation n’est pas configurée.' }, 503)
         }
 
@@ -109,6 +110,7 @@ export const Route = createFileRoute('/api/sync-ligue1')({
               apikey: serviceRoleKey,
               'content-type': 'application/json',
               'x-onze-sync-token': expectedToken,
+              'x-api-football-key': apiFootballKey,
               'x-onze-sync-dry-run': String(dryRun),
               'x-onze-sync-season': String(season),
             },
