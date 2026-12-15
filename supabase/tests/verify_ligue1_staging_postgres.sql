@@ -112,7 +112,7 @@ begin
     'season', '2025-2026', 'validation_status', 'pending', 'dedupe_key', 'player:2025-2026:afad-plateau:kacou-luc',
     'payload_hash', 'player-h1', 'club_slug', 'afad-plateau', 'club_name', 'AFAD Plateau',
     'club_ownership_verified', true, 'ownership_note', 'Verified https://afad.ci/equipe/ [snap:hash-snap-1]',
-    'full_name', 'Kacou Luc', 'shirt_number', 16, 'stats_json', null
+    'full_name', 'Kacou Luc', 'shirt_number', 16, 'stats_json', null, 'season_verified', true
   ));
   if v_res->>'action' <> 'inserted' then
     raise exception 'Expected inserted player, got %', v_res;
@@ -151,7 +151,8 @@ begin
   v_res := public.ingest_stage_record('ingest_staging_standings', jsonb_build_object(
     'run_id', v_run_id, 'raw_snapshot_id', v_snap_id, 'source', '10namic', 'url', 'https://10namic.ci/competitions/ligue-1',
     'season', '2025-2026', 'validation_status', 'validated', 'dedupe_key', 'standing:2025-2026:isca',
-    'payload_hash', 'st-h2', 'club_slug', 'isca', 'club_name', 'ISCA', 'rank', 1, 'played', 9, 'points', 19
+    'payload_hash', 'st-h2', 'club_slug', 'isca', 'club_name', 'ISCA', 'rank', 1, 'played', 9, 'points', 19,
+    'season_verified', true
   ));
   v_v2_id := (v_res->>'id')::uuid;
   if v_res->>'action' <> 'versioned' or (v_res->>'previous_version_id')::uuid <> v_v1_id then

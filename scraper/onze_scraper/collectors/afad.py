@@ -29,6 +29,11 @@ from onze_scraper.contracts import (
 )
 from onze_scraper.html_adapter import parse_html
 from onze_scraper.http_client import PoliteHttpClient
+from onze_scraper.validation import (
+    SeasonDetectionResult,
+    apply_page_season_verification,
+    extract_html_season_info,
+)
 
 
 class AfadCollector(BaseCollector):
@@ -67,6 +72,14 @@ class AfadCollector(BaseCollector):
                 snapshot_hash=home_snap.content_hash,
                 errors_out=bundle.errors,
             )
+            home_detection = extract_html_season_info(home_resp.body, url=self.home_url)
+            apply_page_season_verification(
+                bundle,
+                url=self.home_url,
+                requested_season=season,
+                detection=home_detection,
+                records=[*standings, *clubs],
+            )
             bundle.standings.extend(standings)
             bundle.clubs.extend(clubs)
 
@@ -95,6 +108,27 @@ class AfadCollector(BaseCollector):
                     season=season,
                     snapshot_hash=squad_snap.content_hash,
                     errors_out=bundle.errors,
+                )
+                squad_detection = extract_html_season_info(squad_resp.body, url=squad_url)
+                if not squad_detection.found_seasons and len(squad_detection.taxonomy_seasons) == 1:
+                    squad_detection = SeasonDetectionResult(
+                        detected_season=squad_detection.taxonomy_seasons[0],
+                        found_seasons=list(squad_detection.taxonomy_seasons),
+                        evidence=[
+                            {
+                                "source": "sportspress:sp_season",
+                                "season": squad_detection.taxonomy_seasons[0],
+                                "text": f"sp_season-{squad_detection.taxonomy_seasons[0]}",
+                            }
+                        ],
+                        taxonomy_seasons=squad_detection.taxonomy_seasons,
+                    )
+                apply_page_season_verification(
+                    bundle,
+                    url=squad_url,
+                    requested_season=season,
+                    detection=squad_detection,
+                    records=players,
                 )
                 bundle.players.extend(players)
 
@@ -133,6 +167,11 @@ class AfadCollector(BaseCollector):
         errors_out: list[ErrorLogRecord] | None = None,
     ) -> tuple[list[StandingRecord], list[ClubRecord]]:
         doc = parse_html(html)
+        detection = extract_html_season_info(html, url=url)
+        season_verified = (
+            len(detection.found_seasons) == 1 and detection.detected_season == season
+        )
+        detected_season = detection.detected_season
         tables = doc.find_all("table", class_="sp-league-table")
         if not tables:
             tables = [
@@ -213,6 +252,8 @@ class AfadCollector(BaseCollector):
                     points=points,
                     validation_status=ValidationStatus.PENDING,
                     raw_snapshot_hash=snapshot_hash,
+                    season_verified=season_verified,
+                    detected_season=detected_season,
                 )
             )
 
@@ -232,6 +273,8 @@ class AfadCollector(BaseCollector):
                     official_website="https://afad.ci/" if club_slug == "afad-plateau" else None,
                     validation_status=ValidationStatus.PENDING,
                     raw_snapshot_hash=snapshot_hash,
+                    season_verified=season_verified,
+                    detected_season=detected_season,
                 )
             )
 

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="fr">
+<!-- Synthetic HTML fixture containing deliberate standing math and match consistency anomalies. -->
+<head>
+  <title>Ligue 1 — Test Anomalies</title>
+  <meta name="description" content="Classement et résultats Ligue 1 2026-2027" />
+</head>
+<body>
+  <main>
+    <div class="text-xs">Saison 2026-2027</div>
+    <section aria-labelledby="journee-1">
+      <h3 id="journee-1">Journée 1</h3>
+      <ul>
+        <li>
+          <span>AFAD Plateau</span>
+          <span><span>-</span><span>Terminé</span></span>
+          <span>ASEC Mimosas</span>
+        </li>
+        <li>
+          <span>Stella Club</span>
+          <span><span>2 - 1</span><span>À venir</span></span>
+          <span>SOA</span>
+        </li>
+        <li>
+          <span>ISCA</span>
+          <span><span>1 - 0</span><span>Reporté</span></span>
+          <span>RCA</span>
+        </li>
+        <li>
+          <span>Bouaké FC</span>
+          <span><span>3 - 0</span><span>Annulé</span></span>
+          <span>SOL FC</span>
+        </li>
+        <li>
+          <span>FC Mouna</span>
+          <span><span>1 - 1</span><span>Terminé</span></span>
+          <span>FC Mouna</span>
+        </li>
+      </ul>
+    </section>
+
+    <table>
+      <thead>
+        <tr><th>#</th><th>Club</th><th>MJ</th><th>V</th><th>N</th><th>D</th><th>BP</th><th>BC</th><th>Diff</th><th>Pts</th></tr>
+      </thead>
+      <tbody>
+        <!-- 1. played mismatch (10 != 4+4+1=9) -->
+        <tr><td>1</td><td><span>Stella Club</span></td><td>10</td><td>4</td><td>4</td><td>1</td><td>11</td><td>7</td><td>+4</td><td>16</td></tr>
+        <!-- 2. points mismatch (20 != 3*4+2=14) & duplicate rank 2 below -->
+        <tr><td>2</td><td><span>ISCA</span></td><td>9</td><td>4</td><td>2</td><td>3</td><td>12</td><td>9</td><td>+3</td><td>20</td></tr>
+        <!-- 3. goal_diff mismatch (+9 != 11-8=+3) & duplicate rank 2 -->
+        <tr><td>2</td><td><span>AFAD Plateau</span></td><td>9</td><td>3</td><td>4</td><td>2</td><td>11</td><td>8</td><td>+9</td><td>13</td></tr>
+        <!-- 4. impossible negative points & goals -->
+        <tr><td>4</td><td><span>SOA</span></td><td>9</td><td>0</td><td>0</td><td>9</td><td>-2</td><td>12</td><td>-14</td><td>-3</td></tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>

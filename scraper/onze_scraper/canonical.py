@@ -27,6 +27,8 @@ CANONICAL_CLUBS: dict[str, dict[str, str]] = {
     "lys-sassandra": {"name": "LYS Sassandra", "short": "LYS"},
     "rca": {"name": "RCA", "short": "RCA"},
     "zoman-fc": {"name": "Zoman FC", "short": "ZOMAN"},
+    "us-tchologo": {"name": "US Tchologo", "short": "TCHOLOGO"},
+    "yakro-fc": {"name": "Yakro FC", "short": "YAKRO"},
     "asi-abengourou": {"name": "ASI Abengourou", "short": "ASI"},
     "es-baffing": {"name": "ES Bafing", "short": "BAFING"},
     "denguele-odienne": {"name": "AS Denguélé", "short": "DENGUÉLÉ"},
@@ -71,6 +73,8 @@ CLUB_ALIASES: dict[str, str] = {
     "ofc adiake": "ofc-adiake",
     "yamoussoukro": "yamoussoukro-fc",
     "yamoussoukro fc": "yamoussoukro-fc",
+    # Yakro FC MUST remain distinct from Yamoussoukro FC unless human validation proves equivalence.
+    "yakro fc": "yakro-fc",
     "korhogo": "co-korhogo",
     "korhogo fc": "co-korhogo",
     "co korhogo": "co-korhogo",
@@ -81,6 +85,7 @@ CLUB_ALIASES: dict[str, str] = {
     "racing club abidjan": "rca",
     "zoman": "zoman-fc",
     "zoman fc": "zoman-fc",
+    "us tchologo": "us-tchologo",
     "asi abengourou": "asi-abengourou",
     "as denguele": "denguele-odienne",
     "denguele": "denguele-odienne",
@@ -126,7 +131,7 @@ def slugify(value: str) -> str:
 
 
 def normalize_club_name(raw_name: str) -> tuple[str, str]:
-    """Return `(canonical_slug, canonical_name)` preserving raw name if unmapped."""
+    """Return `(canonical_slug, canonical_name)` preserving raw name and any legitimate numbers."""
     cleaned = re.sub(r"\s+", " ", raw_name).strip()
     key = strip_accents_and_punct(cleaned)
     slug = CLUB_ALIASES.get(key)
@@ -199,3 +204,43 @@ def make_match_dedupe_key(
 
 def make_standing_dedupe_key(season: str, club_slug: str) -> str:
     return f"standing:{season}:{club_slug}"
+
+
+def _encode_discrepancy_part(value: str | None) -> str:
+    """Encode NULL as 'N' and strings as 'S:<utf8-hex>' to guarantee Python/SQL hash parity."""
+    if value is None:
+        return "N"
+    return f"S:{str(value).encode('utf-8').hex()}"
+
+
+def make_discrepancy_dedupe_key(
+    *,
+    season: str,
+    entity_type: str,
+    dedupe_key: str,
+    field_name: str,
+    primary_source: str,
+    primary_value: str | None,
+    secondary_source: str,
+    secondary_value: str | None,
+) -> str:
+    """
+    Deterministic SHA-256 fingerprint identifying a logical cross-source discrepancy
+    across recurring runs. Matches PostgreSQL `public.compute_discrepancy_key(...)`
+    bit-for-bit (distinguishing NULL from empty string and immune to delimiter collisions).
+    """
+    preimage = "|".join(
+        [
+            "v1",
+            _encode_discrepancy_part(season),
+            _encode_discrepancy_part(entity_type),
+            _encode_discrepancy_part(dedupe_key),
+            _encode_discrepancy_part(field_name),
+            _encode_discrepancy_part(primary_source),
+            _encode_discrepancy_part(None if primary_value is None else str(primary_value)),
+            _encode_discrepancy_part(secondary_source),
+            _encode_discrepancy_part(None if secondary_value is None else str(secondary_value)),
+        ]
+    )
+    return compute_sha256(preimage)
+

@@ -13,6 +13,10 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+class ConcurrentPipelineRunError(RuntimeError):
+    """Raised when an overlapping local or remote pipeline run holds the active run lock."""
+
+
 class ValidationStatus(str, Enum):
     PENDING = "pending"
     VALIDATED = "validated"
@@ -80,6 +84,9 @@ class ClubRecord:
     crest_url: str | None = None
     official_website: str | None = None
     raw_snapshot_hash: str | None = None
+    season_verified: bool = False
+    detected_season: str | None = None
+    quarantine_reason: str | None = None
 
     def to_row(self, run_id: str | None = None, raw_snapshot_id: str | None = None) -> dict[str, Any]:
         return {
@@ -100,6 +107,9 @@ class ClubRecord:
             "coach": self.coach,
             "crest_url": self.crest_url,
             "official_website": self.official_website,
+            "season_verified": bool(self.season_verified),
+            "detected_season": self.detected_season,
+            "quarantine_reason": self.quarantine_reason,
         }
 
 
@@ -128,6 +138,9 @@ class PlayerRecord:
     profile_url: str | None = None
     stats_json: dict[str, Any] = field(default_factory=dict)
     raw_snapshot_hash: str | None = None
+    season_verified: bool = False
+    detected_season: str | None = None
+    quarantine_reason: str | None = None
 
     def to_row(self, run_id: str | None = None, raw_snapshot_id: str | None = None) -> dict[str, Any]:
         return {
@@ -155,6 +168,9 @@ class PlayerRecord:
             "portrait_url": self.portrait_url,
             "profile_url": self.profile_url,
             "stats_json": self.stats_json,
+            "season_verified": bool(self.season_verified),
+            "detected_season": self.detected_season,
+            "quarantine_reason": self.quarantine_reason,
         }
 
 
@@ -180,6 +196,9 @@ class MatchRecord:
     collected_at: str = field(default_factory=utc_now_iso)
     validation_status: ValidationStatus = ValidationStatus.PENDING
     raw_snapshot_hash: str | None = None
+    season_verified: bool = False
+    detected_season: str | None = None
+    quarantine_reason: str | None = None
 
     def to_row(self, run_id: str | None = None, raw_snapshot_id: str | None = None) -> dict[str, Any]:
         return {
@@ -204,6 +223,9 @@ class MatchRecord:
             "home_score": self.home_score,
             "away_score": self.away_score,
             "venue": self.venue,
+            "season_verified": bool(self.season_verified),
+            "detected_season": self.detected_season,
+            "quarantine_reason": self.quarantine_reason,
         }
 
 
@@ -228,6 +250,12 @@ class StandingRecord:
     collected_at: str = field(default_factory=utc_now_iso)
     validation_status: ValidationStatus = ValidationStatus.PENDING
     raw_snapshot_hash: str | None = None
+    standing_indicator: str | None = None
+    points_adjustment: int = 0
+    points_adjustment_reason: str | None = None
+    season_verified: bool = False
+    detected_season: str | None = None
+    quarantine_reason: str | None = None
 
     def to_row(self, run_id: str | None = None, raw_snapshot_id: str | None = None) -> dict[str, Any]:
         return {
@@ -251,6 +279,12 @@ class StandingRecord:
             "goals_against": self.goals_against,
             "goal_diff": self.goal_diff,
             "points": self.points,
+            "standing_indicator": self.standing_indicator,
+            "points_adjustment": int(self.points_adjustment),
+            "points_adjustment_reason": self.points_adjustment_reason,
+            "season_verified": bool(self.season_verified),
+            "detected_season": self.detected_season,
+            "quarantine_reason": self.quarantine_reason,
         }
 
 
@@ -268,10 +302,27 @@ class DiscrepancyRecord:
     blocks_publication: bool = True
     resolution_status: str = "open"
     detected_at: str = field(default_factory=utc_now_iso)
+    resolution_notes: str | None = None
+    reopened_from_id: str | None = None
+
+    def deduplication_key(self) -> str:
+        from onze_scraper.canonical import make_discrepancy_dedupe_key
+
+        return make_discrepancy_dedupe_key(
+            season=self.season,
+            entity_type=self.entity_type,
+            dedupe_key=self.dedupe_key,
+            field_name=self.field_name,
+            primary_source=self.primary_source,
+            primary_value=self.primary_value,
+            secondary_source=self.secondary_source,
+            secondary_value=self.secondary_value,
+        )
 
     def to_row(self, run_id: str | None = None) -> dict[str, Any]:
         return {
             "run_id": run_id,
+            "discrepancy_key": self.deduplication_key(),
             "season": self.season,
             "entity_type": self.entity_type,
             "dedupe_key": self.dedupe_key,
@@ -281,9 +332,11 @@ class DiscrepancyRecord:
             "secondary_source": self.secondary_source,
             "secondary_value": self.secondary_value,
             "severity": self.severity,
-            "blocks_publication": self.blocks_publication,
+            "blocks_publication": bool(self.blocks_publication),
             "resolution_status": self.resolution_status,
             "detected_at": self.detected_at,
+            "resolution_notes": self.resolution_notes,
+            "reopened_from_id": self.reopened_from_id,
         }
 
 
@@ -325,12 +378,18 @@ class CollectionBundle:
     matches: list[MatchRecord] = field(default_factory=list)
     standings: list[StandingRecord] = field(default_factory=list)
     errors: list[ErrorLogRecord] = field(default_factory=list)
+    detected_season: str | None = None
+    season_verification_status: str = "unverified"  # verified | unverified | contradictory
+    season_diagnostics: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "source": self.source,
             "season": self.season,
             "provider_mode": self.provider_mode,
+            "detected_season": self.detected_season,
+            "season_verification_status": self.season_verification_status,
+            "season_diagnostics": self.season_diagnostics,
             "snapshots": [asdict(item) for item in self.snapshots],
             "clubs": [asdict(item) for item in self.clubs],
             "players": [asdict(item) for item in self.players],

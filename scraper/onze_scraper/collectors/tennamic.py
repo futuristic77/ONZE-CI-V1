@@ -23,8 +23,9 @@ from onze_scraper.contracts import (
     StandingRecord,
     ValidationStatus,
 )
-from onze_scraper.html_adapter import parse_html
+from onze_scraper.html_adapter import BS4NodeAdapter, parse_html
 from onze_scraper.http_client import PoliteHttpClient
+from onze_scraper.validation import apply_page_season_verification, extract_html_season_info
 
 
 STATUS_MAP: dict[str, str] = {
@@ -41,6 +42,76 @@ STATUS_MAP: dict[str, str] = {
     "en direct": "live",
     "live": "live",
 }
+
+_INDICATOR_ARIA_KEYWORDS = (
+    "retard",
+    "mouvement",
+    "progression",
+    "classement",
+    "penalit",
+    "handicap",
+    "evolution",
+)
+
+
+def _iter_dom_children(node: object) -> list[object]:
+    if hasattr(node, "tag_obj"):
+        return [
+            BS4NodeAdapter(ch) if getattr(ch, "name", None) else str(ch)
+            for ch in getattr(node.tag_obj, "children", [])
+        ]
+    return list(getattr(node, "children", []))
+
+
+def _is_standing_indicator_span(node: object) -> bool:
+    if isinstance(node, str) or getattr(node, "tag", "") != "span":
+        return False
+    aria = (node.get("aria-label") or "").lower()
+    title = (node.get("title") or "").lower()
+    if any(kw in aria or kw in title for kw in _INDICATOR_ARIA_KEYWORDS):
+        return True
+    # Only classify an isolated leaf span whose entire content is a signed delta badge (e.g. "-1", "+2")
+    if not node.find_all("span"):
+        txt = node.get_text()
+        if re.fullmatch(r"(?:[▲▼↑↓]\s*)?[+\-]\d+", txt):
+            return True
+    return False
+
+
+def extract_club_name_and_indicator(cell: object) -> tuple[str, str | None]:
+    """
+    Separate club display name from sibling standing indicator spans (such as
+    `<span aria-label="1 match en retard">-1</span>`) at DOM level without regex-stripping
+    legitimate numbers from club names.
+    """
+    name_parts: list[str] = []
+    indicators: list[str] = []
+
+    def _walk(node: object) -> None:
+        if isinstance(node, str):
+            cleaned = re.sub(r"\s+", " ", node).strip()
+            if cleaned:
+                name_parts.append(cleaned)
+            return
+        tag = getattr(node, "tag", "")
+        if tag in {"script", "style", "img"}:
+            return
+        if _is_standing_indicator_span(node):
+            ind_txt = node.get_text()
+            if ind_txt:
+                indicators.append(ind_txt)
+            return
+        for ch in _iter_dom_children(node):
+            _walk(ch)
+
+    _walk(cell)
+    club_name = re.sub(r"\s+", " ", " ".join(name_parts)).strip()
+    # Unescape HTML entities when BS4 is absent
+    import html as html_lib
+
+    club_name = html_lib.unescape(club_name).strip()
+    indicator = " ".join(indicators).strip() or None
+    return club_name, indicator
 
 
 class TennamicCollector(BaseCollector):
@@ -73,6 +144,14 @@ class TennamicCollector(BaseCollector):
             snapshot_hash=snapshot.content_hash,
             errors_out=bundle.errors,
         )
+        detection = extract_html_season_info(response.body, url=self.competition_url)
+        apply_page_season_verification(
+            bundle,
+            url=self.competition_url,
+            requested_season=season,
+            detection=detection,
+            records=[*standings, *clubs, *matches],
+        )
         bundle.standings.extend(standings)
         bundle.clubs.extend(clubs)
         bundle.matches.extend(matches)
@@ -95,6 +174,12 @@ class TennamicCollector(BaseCollector):
         errors_out: list[ErrorLogRecord] | None = None,
     ) -> tuple[list[StandingRecord], list[ClubRecord], list[MatchRecord]]:
         doc = parse_html(html)
+        detection = extract_html_season_info(html, url=url)
+        season_verified = (
+            len(detection.found_seasons) == 1 and detection.detected_season == season
+        )
+        detected_season = detection.detected_season
+
         standings: list[StandingRecord] = []
         clubs_by_slug: dict[str, ClubRecord] = {}
         matches: list[MatchRecord] = []
@@ -107,7 +192,7 @@ class TennamicCollector(BaseCollector):
                 if len(cells) < 10:
                     continue
                 rank = parse_optional_int(cells[0].get_text())
-                raw_club = cells[1].get_text()
+                raw_club, standing_indicator = extract_club_name_and_indicator(cells[1])
                 if not raw_club:
                     continue
                 club_slug, canonical_name = normalize_club_name(raw_club)
@@ -150,8 +235,11 @@ class TennamicCollector(BaseCollector):
                         goals_against=goals_against,
                         goal_diff=goal_diff,
                         points=points,
+                        standing_indicator=standing_indicator,
                         validation_status=ValidationStatus.PENDING,
                         raw_snapshot_hash=snapshot_hash,
+                        season_verified=season_verified,
+                        detected_season=detected_season,
                     )
                 )
                 if club_slug not in clubs_by_slug:
@@ -165,6 +253,8 @@ class TennamicCollector(BaseCollector):
                         payload_hash=compute_payload_hash({"canonical_slug": club_slug, "name": canonical_name}),
                         validation_status=ValidationStatus.PENDING,
                         raw_snapshot_hash=snapshot_hash,
+                        season_verified=season_verified,
+                        detected_season=detected_season,
                     )
         elif errors_out is not None:
             errors_out.append(
@@ -189,16 +279,10 @@ class TennamicCollector(BaseCollector):
             matchday = int(md_match.group(1)) if md_match else None
 
             for li in section.find_all("li"):
-                spans = [s for s in li.find_all("span") if s.get_text()]
-                # Outer grid has: home span, center wrapper span (score/time + status), away span
-                # Let's safely inspect direct/structural elements:
                 direct_children = [
                     ch for ch in getattr(li, "children", []) if not isinstance(ch, str)
                 ]
-                # Fallback if BS4NodeAdapter is used:
                 if not direct_children and hasattr(li, "tag_obj"):
-                    from onze_scraper.html_adapter import BS4NodeAdapter
-
                     direct_children = [
                         BS4NodeAdapter(ch)
                         for ch in getattr(li.tag_obj, "find_all", lambda *a, **k: [])("span", recursive=False)
@@ -207,9 +291,9 @@ class TennamicCollector(BaseCollector):
                 if len(direct_children) < 3:
                     continue
 
-                raw_home = direct_children[0].get_text()
+                raw_home, _ = extract_club_name_and_indicator(direct_children[0])
                 center_node = direct_children[1]
-                raw_away = direct_children[2].get_text()
+                raw_away, _ = extract_club_name_and_indicator(direct_children[2])
                 if not raw_home or not raw_away:
                     continue
 
@@ -219,6 +303,7 @@ class TennamicCollector(BaseCollector):
                 center_spans = center_node.find_all("span")
                 center_primary = center_spans[0].get_text() if center_spans else center_node.get_text()
                 raw_status = center_spans[1].get_text() if len(center_spans) > 1 else ""
+                # Never auto-convert an ambiguous/missing status into 'finished' or 'scheduled'
                 status = self._normalize_match_status(raw_status)
 
                 home_score: int | None = None
@@ -227,7 +312,6 @@ class TennamicCollector(BaseCollector):
 
                 score_match = re.fullmatch(r"(\d+)\s*[-–:]\s*(\d+)", center_primary)
                 if score_match and (":" not in center_primary or status == "finished" or status == "live"):
-                    # Distinguish "1 - 1" from "15:30"
                     if ":" in center_primary and not re.search(r"\s+:\s+", center_primary):
                         kickoff_time_label = center_primary
                     else:
@@ -237,12 +321,6 @@ class TennamicCollector(BaseCollector):
                     kickoff_time_label = center_primary
                 elif center_primary and center_primary not in {"-", "—"}:
                     kickoff_time_label = center_primary
-
-                if status == "unknown":
-                    if home_score is not None and away_score is not None:
-                        status = "finished"
-                    elif kickoff_time_label is not None:
-                        status = "scheduled"
 
                 dedupe_key = make_match_dedupe_key(season, matchday, home_slug, away_slug)
                 payload = {
@@ -272,6 +350,8 @@ class TennamicCollector(BaseCollector):
                         payload_hash=compute_payload_hash(payload),
                         validation_status=ValidationStatus.PENDING,
                         raw_snapshot_hash=snapshot_hash,
+                        season_verified=season_verified,
+                        detected_season=detected_season,
                     )
                 )
 
@@ -287,6 +367,8 @@ class TennamicCollector(BaseCollector):
                             payload_hash=compute_payload_hash({"canonical_slug": slug, "name": cname}),
                             validation_status=ValidationStatus.PENDING,
                             raw_snapshot_hash=snapshot_hash,
+                            season_verified=season_verified,
+                            detected_season=detected_season,
                         )
 
         return standings, list(clubs_by_slug.values()), matches

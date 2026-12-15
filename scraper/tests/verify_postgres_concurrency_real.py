@@ -16,15 +16,19 @@ import threading
 import uuid
 
 
+from onze_scraper.run_staging_postgres_validation import build_pg_ssl_kwargs
+
+
 def _connect(dsn: str):
+    ssl_kwargs = build_pg_ssl_kwargs(dsn)
     try:
         import psycopg  # type: ignore
 
-        return psycopg.connect(dsn)
+        return psycopg.connect(dsn, **ssl_kwargs)
     except ImportError:
         import psycopg2  # type: ignore
 
-        return psycopg2.connect(dsn)
+        return psycopg2.connect(dsn, **ssl_kwargs)
 
 
 def _run_two_threads(
@@ -141,8 +145,117 @@ def run_concurrency_suite(dsn: str) -> None:
 
             cur.execute("delete from public.ingest_staging_standings where season = %s", (test_season,))
             conn.commit()
+
+            # Scenario E (if V2 columns/indexes are installed): concurrent open discrepancy & active run lock
+            cur.execute(
+                """
+                select exists (
+                  select 1 from pg_indexes
+                  where schemaname = 'public' and indexname = 'uq_ingest_discrepancies_open_key'
+                ), exists (
+                  select 1 from pg_indexes
+                  where schemaname = 'public' and indexname = 'uq_ingest_runs_active_run_lock'
+                )
+                """
+            )
+            has_open_idx, has_run_idx = cur.fetchone()
+            conn.commit()
     finally:
         conn.close()
+
+    if has_open_idx:
+        disc_barrier = threading.Barrier(2)
+        disc_outcomes: list[str] = []
+        disc_lock = threading.Lock()
+
+        def disc_worker() -> None:
+            c = _connect(dsn)
+            try:
+                c.autocommit = False
+                with c.cursor() as cur:
+                    disc_barrier.wait(timeout=10)
+                    cur.execute(
+                        """
+                        insert into public.ingest_discrepancies (
+                          season, entity_type, dedupe_key, field_name,
+                          primary_source, primary_value, secondary_source, secondary_value,
+                          severity, blocks_publication, resolution_status
+                        ) values (
+                          %s, 'standing', %s, 'points', '10namic', '19', 'afad', '14',
+                          'blocking', true, 'open'
+                        )
+                        """,
+                        (test_season, dedupe_key),
+                    )
+                    c.commit()
+                    with disc_lock:
+                        disc_outcomes.append("inserted")
+            except Exception:
+                c.rollback()
+                with disc_lock:
+                    disc_outcomes.append("conflict_blocked")
+            finally:
+                c.close()
+
+        dt1 = threading.Thread(target=disc_worker)
+        dt2 = threading.Thread(target=disc_worker)
+        dt1.start()
+        dt2.start()
+        dt1.join(timeout=20)
+        dt2.join(timeout=20)
+        assert sorted(disc_outcomes) == ["conflict_blocked", "inserted"], f"Scenario E1 mismatch: {disc_outcomes}"
+
+        c_clean = _connect(dsn)
+        try:
+            with c_clean.cursor() as cur:
+                cur.execute("delete from public.ingest_discrepancies where season = %s", (test_season,))
+            c_clean.commit()
+        finally:
+            c_clean.close()
+
+    if has_run_idx:
+        run_barrier = threading.Barrier(2)
+        run_outcomes: list[str] = []
+        run_lock = threading.Lock()
+
+        def run_worker() -> None:
+            c = _connect(dsn)
+            try:
+                c.autocommit = False
+                with c.cursor() as cur:
+                    run_barrier.wait(timeout=10)
+                    cur.execute(
+                        """
+                        insert into public.ingest_runs (competition_slug, season, source, status)
+                        values ('ligue-1-ci', %s, '10namic,afad', 'running')
+                        """,
+                        (test_season,),
+                    )
+                    c.commit()
+                    with run_lock:
+                        run_outcomes.append("inserted")
+            except Exception:
+                c.rollback()
+                with run_lock:
+                    run_outcomes.append("conflict_blocked")
+            finally:
+                c.close()
+
+        rt1 = threading.Thread(target=run_worker)
+        rt2 = threading.Thread(target=run_worker)
+        rt1.start()
+        rt2.start()
+        rt1.join(timeout=20)
+        rt2.join(timeout=20)
+        assert sorted(run_outcomes) == ["conflict_blocked", "inserted"], f"Scenario E2 mismatch: {run_outcomes}"
+
+        c_clean2 = _connect(dsn)
+        try:
+            with c_clean2.cursor() as cur:
+                cur.execute("delete from public.ingest_runs where season = %s", (test_season,))
+            c_clean2.commit()
+        finally:
+            c_clean2.close()
 
     print("REAL_POSTGRES_CONCURRENCY_AND_ROLLBACK_OK")
 

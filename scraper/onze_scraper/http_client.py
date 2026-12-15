@@ -54,44 +54,179 @@ class DomainRateLimiter:
         return waited
 
 
-class RobotsPolicyChecker:
-    """Fetches and caches robots.txt rules per origin without bypassing protections."""
+@dataclass(slots=True)
+class RobotsCheckResult:
+    allowed: bool
+    origin: str
+    error_type: str | None = None
+    reason: str | None = None
+    attempts: int = 1
+    retryable: bool = False
+    quarantined: bool = False
 
-    def __init__(self, user_agent: str, timeout_seconds: float = 8.0) -> None:
+
+class RobotsPolicyChecker:
+    """Fetches and caches robots.txt rules per origin using a strict fail-closed policy."""
+
+    def __init__(
+        self,
+        user_agent: str,
+        timeout_seconds: float = 8.0,
+        *,
+        max_attempts: int = 2,
+        retry_delay_seconds: float = 0.5,
+        transport: Callable[[str, dict[str, str], float], HttpResponse] | None = None,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ) -> None:
         self.user_agent = user_agent
         self.timeout_seconds = timeout_seconds
+        self.max_attempts = max(1, max_attempts)
+        self.retry_delay_seconds = max(0.0, retry_delay_seconds)
+        self._transport = transport
+        self._sleep_fn = sleep_fn
         self._parsers: dict[str, urllib.robotparser.RobotFileParser | None] = {}
+        self._origin_results: dict[str, RobotsCheckResult] = {}
         self._ssl_ctx = ssl.create_default_context()
 
-    def is_allowed(self, url: str) -> bool:
+    def _fetch_robots_txt(self, robots_url: str) -> HttpResponse:
+        headers = {"User-Agent": self.user_agent}
+        if self._transport is not None:
+            return self._transport(robots_url, headers, self.timeout_seconds)
+        req = urllib.request.Request(robots_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=self.timeout_seconds, context=self._ssl_ctx) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return HttpResponse(
+                url=robots_url,
+                status=resp.status,
+                body=raw,
+                headers={k.lower(): v for k, v in resp.headers.items()},
+                content_type=resp.headers.get("Content-Type"),
+            )
+
+    def check_allowed(self, url: str) -> RobotsCheckResult:
         parsed = urllib.parse.urlparse(url)
         origin = f"{parsed.scheme}://{parsed.netloc}"
-        if origin not in self._parsers:
-            robots_url = f"{origin}/robots.txt"
-            rp = urllib.robotparser.RobotFileParser()
-            rp.set_url(robots_url)
+        if origin in self._origin_results:
+            cached = self._origin_results[origin]
+            if not cached.allowed:
+                return cached
+            parser = self._parsers.get(origin)
+            if parser is None:
+                return cached
+            can = parser.can_fetch(self.user_agent, url)
+            return RobotsCheckResult(
+                allowed=can,
+                origin=origin,
+                error_type=None if can else "RobotsDisallowed",
+                reason=None if can else f"URL disallowed by robots.txt for {self.user_agent}",
+                attempts=cached.attempts,
+                retryable=False,
+                quarantined=False,
+            )
+
+        robots_url = f"{origin}/robots.txt"
+        last_exc: Exception | None = None
+        last_status: int | None = None
+
+        for attempt in range(1, self.max_attempts + 1):
             try:
-                req = urllib.request.Request(robots_url, headers={"User-Agent": self.user_agent})
-                with urllib.request.urlopen(req, timeout=self.timeout_seconds, context=self._ssl_ctx) as resp:
-                    lines = resp.read().decode("utf-8", errors="replace").splitlines()
-                rp.parse(lines)
-                self._parsers[origin] = rp
-            except urllib.error.HTTPError as exc:
-                # Standard HTTP semantics: 404 on robots.txt implies no explicit disallow rules;
-                # 401/403/429 denies scraping safely.
-                if exc.code in {401, 403, 429}:
+                resp = self._fetch_robots_txt(robots_url)
+                status = resp.status
+                if 200 <= status < 300:
+                    rp = urllib.robotparser.RobotFileParser()
+                    rp.set_url(robots_url)
+                    rp.parse(resp.body.splitlines())
+                    self._parsers[origin] = rp
+                    self._origin_results[origin] = RobotsCheckResult(
+                        allowed=True, origin=origin, attempts=attempt
+                    )
+                    can = rp.can_fetch(self.user_agent, url)
+                    return RobotsCheckResult(
+                        allowed=can,
+                        origin=origin,
+                        error_type=None if can else "RobotsDisallowed",
+                        reason=None if can else f"URL disallowed by robots.txt for {self.user_agent}",
+                        attempts=attempt,
+                        retryable=False,
+                        quarantined=False,
+                    )
+                if status in {404, 410}:
+                    self._parsers[origin] = None
+                    res = RobotsCheckResult(allowed=True, origin=origin, attempts=attempt)
+                    self._origin_results[origin] = res
+                    return res
+                if status in {401, 403, 429}:
+                    rp = urllib.robotparser.RobotFileParser()
                     rp.parse(["User-agent: *", "Disallow: /"])
                     self._parsers[origin] = rp
-                else:
-                    self._parsers[origin] = None
-            except Exception:
-                # Fail-open only on missing robots.txt? Better: allow public fetch if unreachable or log cleanly.
-                self._parsers[origin] = None
+                    res = RobotsCheckResult(
+                        allowed=False,
+                        origin=origin,
+                        error_type=f"RobotsHTTP{status}",
+                        reason=f"robots.txt denied access with HTTP {status}; origin blocked",
+                        attempts=attempt,
+                        retryable=status == 429,
+                        quarantined=True,
+                    )
+                    self._origin_results[origin] = res
+                    return res
 
-        parser = self._parsers.get(origin)
-        if parser is None:
-            return True
-        return parser.can_fetch(self.user_agent, url)
+                # HTTP 5xx or unexpected status: retry limited times then fail closed & quarantine
+                last_status = status
+                last_exc = urllib.error.HTTPError(robots_url, status, f"HTTP {status}", resp.headers, None)
+            except urllib.error.HTTPError as exc:
+                if exc.code in {404, 410}:
+                    self._parsers[origin] = None
+                    res = RobotsCheckResult(allowed=True, origin=origin, attempts=attempt)
+                    self._origin_results[origin] = res
+                    return res
+                if exc.code in {401, 403, 429}:
+                    rp = urllib.robotparser.RobotFileParser()
+                    rp.parse(["User-agent: *", "Disallow: /"])
+                    self._parsers[origin] = rp
+                    res = RobotsCheckResult(
+                        allowed=False,
+                        origin=origin,
+                        error_type=f"RobotsHTTP{exc.code}",
+                        reason=f"robots.txt denied access with HTTP {exc.code}; origin blocked",
+                        attempts=attempt,
+                        retryable=exc.code == 429,
+                        quarantined=True,
+                    )
+                    self._origin_results[origin] = res
+                    return res
+                last_status = exc.code
+                last_exc = exc
+            except Exception as exc:
+                last_exc = exc
+
+            if attempt < self.max_attempts and self.retry_delay_seconds > 0:
+                self._sleep_fn(self.retry_delay_seconds * attempt)
+
+        # Strict fail-closed policy: never imply authorization on HTTP 5xx or network errors.
+        err_type = f"RobotsHTTP{last_status}" if last_status is not None else f"Robots{type(last_exc).__name__}"
+        res = RobotsCheckResult(
+            allowed=False,
+            origin=origin,
+            error_type=err_type,
+            reason=(
+                f"robots.txt unreachable on {origin} after {self.max_attempts} attempt(s) "
+                f"({last_exc}); source quarantined until authorization is verified"
+            ),
+            attempts=self.max_attempts,
+            retryable=True,
+            quarantined=True,
+        )
+        self._origin_results[origin] = res
+        return res
+
+    def is_allowed(self, url: str) -> bool:
+        return self.check_allowed(url).allowed
+
+    def get_last_result(self, url: str) -> RobotsCheckResult | None:
+        parsed = urllib.parse.urlparse(url)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        return self._origin_results.get(origin)
 
 
 @dataclass(slots=True)
@@ -128,7 +263,7 @@ class PoliteHttpClient:
         self.rate_limiter = DomainRateLimiter(min_interval_seconds=delay, sleep_fn=sleep_fn)
         self.retry_config = retry_config or RetryConfig()
         self.timeout_seconds = timeout_seconds
-        self.robots_checker = robots_checker or RobotsPolicyChecker(self.user_agent)
+        self.robots_checker = robots_checker or RobotsPolicyChecker(self.user_agent, sleep_fn=sleep_fn)
         self._transport = transport
         self._sleep_fn = sleep_fn
         self._dynamic_renderer = dynamic_renderer
@@ -156,17 +291,34 @@ class PoliteHttpClient:
         use_dynamic_renderer: bool = False,
         errors_out: list[ErrorLogRecord] | None = None,
     ) -> HttpResponse | None:
-        if not self.robots_checker.is_allowed(url):
+        # Support subclasses overriding `is_allowed(url)` as well as native `check_allowed(url)`
+        checker_type = type(self.robots_checker)
+        if checker_type.is_allowed is not RobotsPolicyChecker.is_allowed:
+            allowed = self.robots_checker.is_allowed(url)
+            robots_res = None
+        else:
+            robots_res = self.robots_checker.check_allowed(url)
+            allowed = robots_res.allowed
+
+        if not allowed:
             if errors_out is not None:
                 errors_out.append(
                     ErrorLogRecord(
                         source=source,
                         url=url,
                         stage="robots",
-                        error_type="RobotsDisallowed",
-                        error_message=f"URL disallowed by robots.txt for {self.user_agent}",
-                        attempt=1,
-                        retryable=False,
+                        error_type=(robots_res.error_type if robots_res and robots_res.error_type else "RobotsDisallowed"),
+                        error_message=(
+                            robots_res.reason
+                            if robots_res and robots_res.reason
+                            else f"URL disallowed by robots.txt for {self.user_agent}"
+                        ),
+                        attempt=robots_res.attempts if robots_res else 1,
+                        retryable=robots_res.retryable if robots_res else False,
+                        context={
+                            "quarantined": robots_res.quarantined if robots_res else False,
+                            "origin": robots_res.origin if robots_res else None,
+                        },
                     )
                 )
             return None

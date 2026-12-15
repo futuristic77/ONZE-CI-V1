@@ -16,6 +16,7 @@ from onze_scraper.contracts import (
     StandingRecord,
     ValidationStatus,
 )
+from onze_scraper.validation import validate_match_records, validate_standing_records
 
 
 SOURCE_PRIORITY_RANK: dict[str, int] = {
@@ -124,21 +125,31 @@ def reconcile_bundles(
     auto_validate_uncontested: bool = False,
 ) -> ReconciliationReport:
     """
-    Deduplicate per bundle, compare records across independent sources, flag
-    divergences, and enforce the anti-auto-publish rule:
-    - Any record rejected by an ownership guard stays REJECTED.
+    Deduplicate per bundle, validate standing math & match consistency, compare
+    records across independent sources, flag divergences, and enforce the anti-auto-publish rule:
+    - Any record rejected by ownership guard, season contradiction, or math/match anomaly stays REJECTED.
     - Any record with cross-source divergence is marked DIVERGENT (`blocks_publication=True`).
     - Uncontested single-source records stay PENDING by default (staging review required)
-      unless `auto_validate_uncontested=True` AND verified by 2+ agreeing sources.
+      unless `auto_validate_uncontested=True`, verified by 2+ agreeing sources, AND `season_verified=True`.
     """
     total_collapsed = 0
     deduped_bundles: list[CollectionBundle] = []
     for bundle in bundles:
         deduped, count = deduplicate_bundle(bundle)
+        validate_standing_records(deduped.standings, deduped.errors)
+        validate_match_records(deduped.matches, deduped.errors)
         deduped_bundles.append(deduped)
         total_collapsed += count
 
     discrepancies: list[DiscrepancyRecord] = []
+    seen_discrepancy_keys: set[str] = set()
+
+    def _add_discrepancies(candidates: list[DiscrepancyRecord]) -> None:
+        for d in candidates:
+            d_key = d.deduplication_key()
+            if d_key not in seen_discrepancy_keys:
+                seen_discrepancy_keys.add(d_key)
+                discrepancies.append(d)
 
     def _reconcile_entity_group(
         records: list,
@@ -149,14 +160,16 @@ def reconcile_bundles(
     ) -> None:
         by_key: dict[str, list] = defaultdict(list)
         for rec in records:
-            if is_rejected_fn and is_rejected_fn(rec):
+            rejected = rec.validation_status == ValidationStatus.REJECTED or bool(
+                getattr(rec, "quarantine_reason", None)
+            )
+            if rejected or (is_rejected_fn and is_rejected_fn(rec)):
                 rec.validation_status = ValidationStatus.REJECTED
                 continue
             by_key[rec.dedupe_key].append(rec)
 
         for dedupe_key, group in by_key.items():
             if len(group) == 1:
-                # Single-source staging record remains PENDING until reviewed or corroborated
                 if group[0].validation_status != ValidationStatus.REJECTED:
                     group[0].validation_status = ValidationStatus.PENDING
                 continue
@@ -179,13 +192,16 @@ def reconcile_bundles(
                 )
 
             if group_diffs:
-                discrepancies.extend(group_diffs)
+                _add_discrepancies(group_diffs)
                 for rec in group:
                     rec.validation_status = ValidationStatus.DIVERGENT
             else:
+                all_season_verified = all(bool(getattr(r, "season_verified", False)) for r in group)
                 target_status = (
                     ValidationStatus.VALIDATED
-                    if auto_validate_uncontested and len({r.source for r in group}) >= 2
+                    if auto_validate_uncontested
+                    and len({r.source for r in group}) >= 2
+                    and all_season_verified
                     else ValidationStatus.PENDING
                 )
                 for rec in group:
@@ -236,16 +252,35 @@ def can_publish_to_production(
     discrepancies: list[DiscrepancyRecord],
 ) -> bool:
     """
-    Strict publication gate: NEVER auto-publish contradictory, rejected, or unverified data.
+    Strict publication gate: NEVER auto-publish contradictory, rejected, quarantined,
+    season-unverified, mathematically inconsistent, or ownership-unverified data.
     Blocking discrepancies cannot be bypassed by setting resolution_status='ignored'.
     """
     if record.validation_status != ValidationStatus.VALIDATED:
         return False
+    if getattr(record, "quarantine_reason", None):
+        return False
+    if not getattr(record, "season_verified", False):
+        return False
+
     if isinstance(record, PlayerRecord):
         if not record.club_ownership_verified or not (record.ownership_note or "").strip():
             return False
         if record.source == "afad" and record.club_slug != "afad-plateau":
             return False
+
+    if isinstance(record, StandingRecord):
+        scratch_errors: list = []
+        validate_standing_records([record], scratch_errors)
+        if scratch_errors:
+            return False
+
+    if isinstance(record, MatchRecord):
+        scratch_errors = []
+        validate_match_records([record], scratch_errors)
+        if scratch_errors:
+            return False
+
     for diff in discrepancies:
         if (
             diff.dedupe_key == record.dedupe_key

@@ -7,6 +7,7 @@ import os
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -38,6 +39,10 @@ class _MockPostgRESTState:
         self.touched_tables: list[str] = []
         self.simulate_missing_table: bool = False
         self.simulate_non_supabase_404: bool = False
+        self.fail_on_table_post: dict[str, tuple[int, str]] = {}
+        self.fail_patch_on_run_close: bool = False
+        self.simulate_concurrent_open_discrepancy_race: bool = False
+        self.force_unrelated_409_on_discrepancy: bool = False
         self._seq = 0
         self._lock = threading.Lock()
 
@@ -55,6 +60,7 @@ def _start_mock_postgrest(state: _MockPostgRESTState, service_key: str) -> tuple
             raw = json.dumps(body).encode("utf-8") if body is not None else b""
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
             if headers:
                 for k, v in headers.items():
                     self.send_header(k, v)
@@ -94,7 +100,14 @@ def _start_mock_postgrest(state: _MockPostgRESTState, service_key: str) -> tuple
 
             params = urllib.parse.parse_qs(parsed.query)
             rows = list(state.tables[table])
-            for field in ("source", "season", "dedupe_key", "is_current"):
+            for field in (
+                "source",
+                "season",
+                "dedupe_key",
+                "is_current",
+                "discrepancy_key",
+                "resolution_status",
+            ):
                 if field in params:
                     expected = params[field][0].removeprefix("eq.")
                     if field == "is_current":
@@ -135,6 +148,24 @@ def _start_mock_postgrest(state: _MockPostgRESTState, service_key: str) -> tuple
                     return
                 state.touched_tables.append(table_name)
                 with state._lock:
+                    status_val = record.get("validation_status") or "pending"
+                    if status_val in {"validated", "promoted"}:
+                        if not record.get("season_verified") or record.get("quarantine_reason"):
+                            self._send(400, {"code": "23514", "message": "violates season_verified check constraint"})
+                            return
+                        if table_name == "ingest_staging_standings":
+                            rk = record.get("rank")
+                            if rk is not None and any(
+                                r.get("source") == record.get("source")
+                                and r.get("season") == record.get("season")
+                                and r.get("is_current") is True
+                                and r.get("validation_status") in {"validated", "promoted"}
+                                and r.get("rank") == rk
+                                and r.get("dedupe_key") != record.get("dedupe_key")
+                                for r in state.tables[table_name]
+                            ):
+                                self._send(409, {"code": "23505", "message": "violates uq_ingest_staging_standings_validated_rank"})
+                                return
                     current = [
                         r
                         for r in state.tables[table_name]
@@ -224,7 +255,58 @@ def _start_mock_postgrest(state: _MockPostgRESTState, service_key: str) -> tuple
                 self._send(404, {"code": "PGRST205", "message": f"Could not find table 'public.{target}'"})
                 return
             state.touched_tables.append(target)
+            if target in state.fail_on_table_post:
+                code, msg = state.fail_on_table_post[target]
+                self._send(code, {"message": msg})
+                return
             row = dict(payload)
+            if target == "ingest_runs" and row.get("status") == "running":
+                with state._lock:
+                    conflict = any(
+                        r.get("status") == "running"
+                        and r.get("competition_slug", "ligue-1-ci") == row.get("competition_slug", "ligue-1-ci")
+                        and r.get("season") == row.get("season")
+                        and r.get("source") == row.get("source")
+                        for r in state.tables["ingest_runs"]
+                    )
+                    if conflict:
+                        self._send(409, {"code": "23505", "message": "uq_ingest_runs_active_run_lock violation"})
+                        return
+            if target == "ingest_discrepancies":
+                from onze_scraper.canonical import make_discrepancy_dedupe_key
+
+                if state.force_unrelated_409_on_discrepancy:
+                    self._send(409, {"code": "23503", "message": "foreign key or unrelated 409 conflict"})
+                    return
+                expected_key = make_discrepancy_dedupe_key(
+                    season=str(row.get("season") or ""),
+                    entity_type=str(row.get("entity_type") or ""),
+                    dedupe_key=str(row.get("dedupe_key") or ""),
+                    field_name=str(row.get("field_name") or ""),
+                    primary_source=str(row.get("primary_source") or ""),
+                    primary_value=row.get("primary_value"),
+                    secondary_source=str(row.get("secondary_source") or ""),
+                    secondary_value=row.get("secondary_value"),
+                )
+                if not row.get("discrepancy_key"):
+                    row["discrepancy_key"] = expected_key
+                elif row["discrepancy_key"] != expected_key:
+                    self._send(400, {"message": "Provided discrepancy_key does not match canonical SHA-256"})
+                    return
+                if state.simulate_concurrent_open_discrepancy_race:
+                    state.simulate_concurrent_open_discrepancy_race = False
+                    raced = dict(row)
+                    raced["id"] = state.next_id()
+                    raced["resolution_status"] = "open"
+                    state.tables["ingest_discrepancies"].append(raced)
+                    self._send(409, {"code": "23505", "message": "uq_ingest_discrepancies_open_key race"})
+                    return
+                if row.get("resolution_status", "open") == "open" and any(
+                    d.get("discrepancy_key") == row["discrepancy_key"] and d.get("resolution_status") == "open"
+                    for d in state.tables["ingest_discrepancies"]
+                ):
+                    self._send(409, {"code": "23505", "message": "uq_ingest_discrepancies_open_key"})
+                    return
             row["id"] = state.next_id()
             state.tables[target].append(row)
             self._send(201, [row])
@@ -233,13 +315,17 @@ def _start_mock_postgrest(state: _MockPostgRESTState, service_key: str) -> tuple
             parsed = urllib.parse.urlparse(self.path)
             table = parsed.path.removeprefix("/rest/v1/")
             state.touched_paths.append(table)
+            length = int(self.headers.get("Content-Length", "0"))
+            raw_body = self.rfile.read(length) if length else b"{}"
             if not self._check_auth():
                 return
             state.touched_tables.append(table)
+            if table == "ingest_runs" and state.fail_patch_on_run_close:
+                self._send(500, {"message": "Simulated failure patching ingest_runs"})
+                return
             params = urllib.parse.parse_qs(parsed.query)
             target_id = params.get("id", [""])[0].removeprefix("eq.")
-            length = int(self.headers.get("Content-Length", "0"))
-            patch = json.loads(self.rfile.read(length).decode("utf-8"))
+            patch = json.loads(raw_body.decode("utf-8"))
             for r in state.tables.get(table, []):
                 if r.get("id") == target_id:
                     r.update(patch)
@@ -696,6 +782,11 @@ class TestSupabasePostgRESTStagingContract(unittest.TestCase):
             )
             self.assertTrue(report["connection_ok"])
             self.assertTrue(report["migration_applied"])
+            self.assertTrue(report["env"]["Python_environment_received"])
+            self.assertTrue(report["env"]["STAGING_SUPABASE_URL_configured"])
+            self.assertTrue(report["env"]["STAGING_SUPABASE_SERVICE_ROLE_KEY_configured"])
+            self.assertTrue(report["env"]["STAGING_SUPABASE_PUBLISHABLE_KEY_configured"])
+            self.assertTrue(report["env"]["env_loader_preserved_injected_secrets"])
             self.assertTrue(report["rls_anon_tables"]["all_blocked_for_anon"])
             self.assertTrue(report["rls_anon_rpcs"]["ingest_stage_record"]["blocked_for_anon"])
             self.assertTrue(report["rls_anon_rpcs"]["can_promote_staging_record"]["blocked_for_anon"])
@@ -714,6 +805,196 @@ class TestSupabasePostgRESTStagingContract(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+
+    def test_v2_migration_companions_and_run_lifecycle_hardening(self) -> None:
+        from onze_scraper.contracts import ConcurrentPipelineRunError
+
+        proposals_dir = Path(__file__).resolve().parents[2] / "supabase" / "proposals"
+        v2_sql = (proposals_dir / "20261215000001_ligue1_staging_hardening_v2_proposed.sql").read_text(
+            encoding="utf-8"
+        )
+        pre_audit_sql = (proposals_dir / "20261215000001_ligue1_staging_hardening_pre_audit.sql").read_text(
+            encoding="utf-8"
+        )
+        pre_audit_v2_sql = (proposals_dir / "20261215000002_ligue1_staging_hardening_pre_audit_v2.sql").read_text(
+            encoding="utf-8"
+        )
+        post_verify_sql = (proposals_dir / "20261215000001_ligue1_staging_hardening_post_verify.sql").read_text(
+            encoding="utf-8"
+        )
+        rollback_sql = (proposals_dir / "20261215000001_ligue1_staging_hardening_rollback.sql").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("begin;", v2_sql.lower())
+        self.assertIn("commit;", v2_sql.lower())
+        self.assertIn("create or replace function public.compute_discrepancy_key(", v2_sql)
+        self.assertIn("set search_path = public, extensions", v2_sql)
+        self.assertIn("trg_ingest_discrepancies_ensure_key", v2_sql)
+        self.assertIn("uq_ingest_staging_standings_validated_rank", v2_sql)
+        self.assertIn("points_adjustment", v2_sql)
+        self.assertIn("recover_abandoned_ingest_run", v2_sql)
+        self.assertNotIn("delete from public.ingest_discrepancies", v2_sql.lower())
+        self.assertNotIn("delete from public.ingest_runs", v2_sql.lower())
+        self.assertIn("having count(*) > 1", pre_audit_sql.lower())
+        self.assertIn("begin transaction read only;", pre_audit_v2_sql.lower())
+        self.assertIn("current_setting('transaction_read_only') <> 'on'", pre_audit_v2_sql.lower())
+        self.assertNotIn("extensions.digest(", pre_audit_v2_sql.lower())
+        pre_audit_v2_code = "\n".join(
+            line.split("--", 1)[0] for line in pre_audit_v2_sql.splitlines()
+        ).lower()
+        for mutating in ("insert into", "update public.", "delete from", "alter table", "drop table", "ingest_stage_record(", "recover_abandoned_ingest_run("):
+            self.assertNotIn(mutating, pre_audit_v2_code)
+        self.assertIn("rollback;", post_verify_sql.lower())
+        self.assertIn("create or replace function public.ingest_stage_record(", rollback_sql)
+        self.assertIn("drop trigger if exists trg_ingest_discrepancies_ensure_key", rollback_sql)
+
+        # Verify active run 409 conflict, failed run closing, and preserved initial error on close failure
+        state = _MockPostgRESTState()
+        server, base_url = _start_mock_postgrest(state, service_key="svc-secret")
+        try:
+            storage = SupabasePostgRESTStorage(supabase_url=base_url, service_role_key="svc-secret")
+            # 1. Existing running run triggers HTTP 409 -> ConcurrentPipelineRunError
+            state.tables["ingest_runs"].append(
+                {
+                    "id": "existing-run-1",
+                    "competition_slug": "ligue-1-ci",
+                    "season": "2025-2026",
+                    "source": "10namic,afad",
+                    "status": "running",
+                }
+            )
+            with self.assertRaises(ConcurrentPipelineRunError):
+                storage.persist_report(self._sample_report(), "2025-2026")
+            state.tables["ingest_runs"].clear()
+
+            # 2. Failure mid-run patches ingest_runs to status='failed' with finished_at
+            state.fail_on_table_post["ingest_error_logs"] = (500, "Simulated error log insert outage")
+            res_failed = storage.persist_report(self._sample_report(), "2025-2026")
+            self.assertEqual(res_failed.run_status, "failed")
+            self.assertTrue(res_failed.run_status_confirmed)
+            self.assertEqual(len(res_failed.storage_errors), 1)
+            self.assertEqual(res_failed.storage_errors[0].error_type, "HTTP500")
+            self.assertEqual(state.tables["ingest_runs"][-1]["status"], "failed")
+            self.assertIsNotNone(state.tables["ingest_runs"][-1]["finished_at"])
+
+            # 3. If closing the failed run ALSO fails, initial error is preserved and status is unconfirmed
+            state.fail_patch_on_run_close = True
+            res_unconfirmed = storage.persist_report(self._sample_report(), "2025-2026")
+            self.assertEqual(res_unconfirmed.run_status, "unconfirmed")
+            self.assertFalse(res_unconfirmed.run_status_confirmed)
+            self.assertEqual([e.error_type for e in res_unconfirmed.storage_errors], ["HTTP500", "RunCloseFailed"])
+
+            # 4. Direct discrepancy insert without discrepancy_key auto-computes canonical key,
+            #    while tampered discrepancy_key is rejected with HTTP 400
+            state.fail_patch_on_run_close = False
+            created_disc = storage._request(
+                "POST",
+                "ingest_discrepancies",
+                payload={
+                    "season": "2026-2027",
+                    "entity_type": "standing",
+                    "dedupe_key": "standing:2026-2027:isca",
+                    "field_name": "points",
+                    "primary_source": "10namic",
+                    "primary_value": "19",
+                    "secondary_source": "afad",
+                    "secondary_value": "14",
+                    "resolution_status": "open",
+                },
+            )
+            self.assertEqual(
+                created_disc[0]["discrepancy_key"],
+                "119588de0cfd484d1f8f60b17720eb030ca1680dfc3e5548b2baf6151a54cf1f",
+            )
+
+            with self.assertRaises(urllib.error.HTTPError) as tampered_ctx:
+                storage._request(
+                    "POST",
+                    "ingest_discrepancies",
+                    payload={
+                        "season": "2026-2027",
+                        "entity_type": "standing",
+                        "dedupe_key": "standing:2026-2027:isca",
+                        "field_name": "points",
+                        "primary_source": "10namic",
+                        "primary_value": "20",
+                        "secondary_source": "afad",
+                        "secondary_value": "14",
+                        "discrepancy_key": "0" * 64,
+                        "resolution_status": "open",
+                    },
+                )
+            self.assertEqual(tampered_ctx.exception.code, 400)
+
+            # 5. Validated staging record without season_verified=True is refused (HTTP 400),
+            #    and duplicate validated rank is refused (HTTP 409)
+            with self.assertRaises(urllib.error.HTTPError) as unverified_ctx:
+                storage._stage_record_atomically(
+                    "ingest_staging_standings",
+                    {
+                        "source": "10namic",
+                        "url": "https://10namic.ci/",
+                        "season": "2026-2027",
+                        "validation_status": "validated",
+                        "dedupe_key": "standing:2026-2027:bouake-fc",
+                        "payload_hash": "b1",
+                        "club_slug": "bouake-fc",
+                        "club_name": "Bouaké FC",
+                        "rank": 1,
+                        "season_verified": False,
+                    },
+                )
+            self.assertEqual(unverified_ctx.exception.code, 400)
+
+            ok_rank1 = storage._stage_record_atomically(
+                "ingest_staging_standings",
+                {
+                    "source": "10namic",
+                    "url": "https://10namic.ci/",
+                    "season": "2026-2027",
+                    "validation_status": "validated",
+                    "dedupe_key": "standing:2026-2027:bouake-fc",
+                    "payload_hash": "b1",
+                    "club_slug": "bouake-fc",
+                    "club_name": "Bouaké FC",
+                    "rank": 1,
+                    "season_verified": True,
+                },
+            )
+            self.assertEqual(ok_rank1, "inserted")
+
+            with self.assertRaises(urllib.error.HTTPError) as dup_rank_ctx:
+                storage._stage_record_atomically(
+                    "ingest_staging_standings",
+                    {
+                        "source": "10namic",
+                        "url": "https://10namic.ci/",
+                        "season": "2026-2027",
+                        "validation_status": "validated",
+                        "dedupe_key": "standing:2026-2027:stella-club",
+                        "payload_hash": "s1",
+                        "club_slug": "stella-club",
+                        "club_name": "Stella Club",
+                        "rank": 1,
+                        "season_verified": True,
+                    },
+                )
+            self.assertEqual(dup_rank_ctx.exception.code, 409)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        # Verify balanced SQL dollar-quoting tags and parens across V2 companion files
+        for name, sql_text in (
+            ("v2_proposed", v2_sql),
+            ("pre_audit", pre_audit_sql),
+            ("pre_audit_v2", pre_audit_v2_sql),
+            ("post_verify", post_verify_sql),
+            ("rollback", rollback_sql),
+        ):
+            self.assertEqual(sql_text.count("$$") % 2, 0, f"Unbalanced $$ in {name}")
 
 
 if __name__ == "__main__":

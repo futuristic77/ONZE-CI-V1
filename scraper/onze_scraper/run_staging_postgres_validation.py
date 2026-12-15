@@ -25,6 +25,12 @@ from onze_scraper.env_loader import load_server_env
 from onze_scraper.storage.supabase_staging import SupabasePostgRESTStorage
 
 
+import hashlib
+
+SUPABASE_ROOT_2021_CA_SHA256 = "700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7"
+_INSECURE_SSL_MODES = frozenset({"disable", "allow", "prefer", "no-verify"})
+
+
 def extract_supabase_project_ref(supabase_url: str) -> str | None:
     if not supabase_url:
         return None
@@ -34,14 +40,39 @@ def extract_supabase_project_ref(supabase_url: str) -> str | None:
     return match.group(1) if match else None
 
 
+def resolve_verified_supabase_ca(ca_path: str | Path | None = None) -> Path:
+    root = Path(__file__).resolve().parents[2]
+    target = Path(ca_path) if ca_path is not None else (root / "supabase" / "certs" / "prod-ca-2021.crt")
+    if not target.exists():
+        raise RuntimeError(f"Supabase Root CA certificate missing at {target}; refusing insecure PostgreSQL connection.")
+    digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    if digest != SUPABASE_ROOT_2021_CA_SHA256:
+        raise RuntimeError(
+            f"Supabase Root CA SHA-256 mismatch at {target} (expected {SUPABASE_ROOT_2021_CA_SHA256}, got {digest})."
+        )
+    return target
+
+
+def build_pg_ssl_kwargs(dsn: str, *, ca_path: str | Path | None = None) -> dict[str, str]:
+    parsed = _safe_parse_pg_dsn(dsn)
+    host = parsed["host"]
+    ssl_mode = parsed["ssl_mode"]
+    if ssl_mode in _INSECURE_SSL_MODES:
+        raise RuntimeError(f"Insecure PostgreSQL sslmode='{ssl_mode}' is refused; strict TLS verification is required.")
+    if host.endswith(".supabase.com") or host.endswith(".supabase.co"):
+        verified_ca = resolve_verified_supabase_ca(ca_path)
+        return {"sslmode": "verify-full", "sslrootcert": str(verified_ca)}
+    return {}
+
+
 def _safe_parse_pg_dsn(dsn: str) -> dict[str, Any]:
     """Parse PostgreSQL URI safely without exposing secrets or failing on unencoded userinfo brackets."""
     raw = dsn.strip()
     if "://" not in raw:
-        return {"scheme": "", "user": "", "host": "", "port": None, "db": "", "userinfo_brackets": False}
+        return {"scheme": "", "user": "", "host": "", "port": None, "db": "", "ssl_mode": None, "userinfo_brackets": False}
     scheme, rest = raw.split("://", 1)
     authority, _, path_and_q = rest.partition("/")
-    path_only = path_and_q.split("?", 1)[0]
+    path_only, _, query_str = path_and_q.partition("?")
     if "@" in authority:
         userinfo, _, hostport = authority.rpartition("@")
         user = userinfo.split(":", 1)[0]
@@ -64,12 +95,17 @@ def _safe_parse_pg_dsn(dsn: str) -> dict[str, Any]:
         if p.isdigit():
             port = int(p)
 
+    params = urllib.parse.parse_qs(query_str)
+    ssl_mode_vals = params.get("sslmode")
+    ssl_mode = ssl_mode_vals[-1].strip().lower() if ssl_mode_vals and ssl_mode_vals[-1].strip() else None
+
     return {
         "scheme": scheme.lower(),
         "user": user.lower(),
         "host": host.lower(),
         "port": port,
         "db": path_only.lstrip("/"),
+        "ssl_mode": ssl_mode,
         "userinfo_brackets": userinfo_brackets,
     }
 
@@ -107,6 +143,11 @@ def verify_staging_isolation(env: dict[str, str] | os._Environ[str] = os.environ
     if parsed_dsn["userinfo_brackets"]:
         errors.append(
             "STAGING_PG_DSN contains unencoded '[' or ']' in credentials (remove brackets around password or URL-encode %5B/%5D)."
+        )
+
+    if parsed_dsn["ssl_mode"] in _INSECURE_SSL_MODES:
+        errors.append(
+            f"STAGING_PG_DSN requests insecure sslmode='{parsed_dsn['ssl_mode']}' — strict TLS verification is mandatory."
         )
 
     for prod_ref in prod_refs:
@@ -186,15 +227,16 @@ def verify_staging_rest_isolation(
 
 
 def _connect_pg(dsn: str):
+    ssl_kwargs = build_pg_ssl_kwargs(dsn)
     try:
         import psycopg  # type: ignore
 
-        return psycopg.connect(dsn)
+        return psycopg.connect(dsn, **ssl_kwargs)
     except ImportError:
         try:
             import psycopg2  # type: ignore
 
-            return psycopg2.connect(dsn)
+            return psycopg2.connect(dsn, **ssl_kwargs)
         except ImportError as exc:
             raise RuntimeError(
                 "No PostgreSQL driver installed. Install `psycopg[binary]` from scraper/requirements.txt."

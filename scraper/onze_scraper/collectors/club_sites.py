@@ -24,6 +24,7 @@ from onze_scraper.contracts import (
 )
 from onze_scraper.html_adapter import parse_html
 from onze_scraper.http_client import PoliteHttpClient
+from onze_scraper.validation import apply_page_season_verification, extract_html_season_info
 
 
 @dataclass(slots=True)
@@ -79,6 +80,17 @@ class ClubSitesCollector(BaseCollector):
                 season=season,
                 snapshot_hash=snap.content_hash,
                 errors_out=bundle.errors,
+            )
+            detection = extract_html_season_info(resp.body, url=cfg.squad_url)
+            batch: list[object] = [*players]
+            if club_record is not None:
+                batch.append(club_record)
+            apply_page_season_verification(
+                bundle,
+                url=cfg.squad_url,
+                requested_season=season,
+                detection=detection,
+                records=batch,
             )
             if club_record is not None:
                 bundle.clubs.append(club_record)

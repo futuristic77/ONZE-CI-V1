@@ -165,13 +165,42 @@ def run_staging_rest_e2e(
     env: dict[str, str] | os._Environ[str] | None = None,
 ) -> dict[str, Any]:
     if env is None:
-        load_server_env(candidate_files=(".env.staging", ".env.server", ".env.local"))
+        pre_st_url_set = bool((os.environ.get("STAGING_SUPABASE_URL") or "").strip())
+        pre_st_svc_val = os.environ.get("STAGING_SUPABASE_SERVICE_ROLE_KEY") or ""
+        pre_st_svc_set = bool(pre_st_svc_val.strip())
+        pre_st_svc_len = len(pre_st_svc_val)
+        pre_st_pub_set = bool((os.environ.get("STAGING_SUPABASE_PUBLISHABLE_KEY") or "").strip())
+        pre_st_dsn_set = bool((os.environ.get("STAGING_PG_DSN") or "").strip())
+        loaded_env_files = load_server_env(candidate_files=(".env.staging", ".env.server", ".env.local"))
         target_env: dict[str, str] | os._Environ[str] = os.environ
     else:
+        pre_st_url_set = bool((env.get("STAGING_SUPABASE_URL") or "").strip())
+        pre_st_svc_val = env.get("STAGING_SUPABASE_SERVICE_ROLE_KEY") or ""
+        pre_st_svc_set = bool(pre_st_svc_val.strip())
+        pre_st_svc_len = len(pre_st_svc_val)
+        pre_st_pub_set = bool((env.get("STAGING_SUPABASE_PUBLISHABLE_KEY") or "").strip())
+        pre_st_dsn_set = bool((env.get("STAGING_PG_DSN") or "").strip())
+        loaded_env_files = []
         target_env = env
+
+    st_url = (target_env.get("STAGING_SUPABASE_URL") or "").strip().rstrip("/")
+    st_svc = (target_env.get("STAGING_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+    st_pub = (target_env.get("STAGING_SUPABASE_PUBLISHABLE_KEY") or "").strip()
+    st_dsn = (target_env.get("STAGING_PG_DSN") or "").strip()
+    env_preserved = (not pre_st_svc_set) or (len(target_env.get("STAGING_SUPABASE_SERVICE_ROLE_KEY") or "") == pre_st_svc_len)
 
     ok, iso_errors, iso_meta = verify_staging_rest_isolation(target_env)
     report: dict[str, Any] = {
+        "env": {
+            "loaded_env_files_count": len(loaded_env_files),
+            "STAGING_SUPABASE_URL_configured": bool(st_url),
+            "STAGING_SUPABASE_SERVICE_ROLE_KEY_configured": bool(st_svc),
+            "STAGING_SUPABASE_PUBLISHABLE_KEY_configured": bool(st_pub),
+            "STAGING_PG_DSN_configured": bool(st_dsn),
+            "Python_environment_received": pre_st_url_set and pre_st_svc_set and pre_st_pub_set,
+            "Python_pg_dsn_received": pre_st_dsn_set,
+            "env_loader_preserved_injected_secrets": env_preserved,
+        },
         "isolation": iso_meta,
         "isolation_errors": iso_errors,
         "connection_ok": False,
@@ -186,10 +215,6 @@ def run_staging_rest_e2e(
     }
     if not ok:
         return report
-
-    st_url = (target_env.get("STAGING_SUPABASE_URL") or "").strip().rstrip("/")
-    st_svc = (target_env.get("STAGING_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
-    st_pub = (target_env.get("STAGING_SUPABASE_PUBLISHABLE_KEY") or "").strip()
 
     storage = SupabasePostgRESTStorage(supabase_url=st_url, service_role_key=st_svc)
     table_checks = [storage.check_table_access(tbl) for tbl in storage.STAGING_TABLES]
