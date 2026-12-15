@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "onze-ci-scraper"
+version = "0.1.0"
+description = "ONZE CI Ligue 1 Ivoirienne ingestion, normalization, and Supabase staging pipeline"
+requires-python = ">=3.11"
+dependencies = [
+  "beautifulsoup4>=4.12.3,<5.0.0",
+  "lxml>=5.2.0,<6.0.0",
+  "scrapy>=2.11.2,<3.0.0",
+  "httpx>=0.27.0,<1.0.0",
+  "tenacity>=8.2.3,<10.0.0",
+  "pydantic>=2.7.0,<3.0.0",
+  "supabase>=2.5.0,<3.0.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

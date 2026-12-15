@@ -25,3 +25,11 @@ yarn-error.log*
 
 # typescript
 *.tsbuildinfo
+
+# python scraper & local dry-run staging
+__pycache__/
+*.py[cod]
+scraper/.staging-dry-run/
+!.env.scraper.example
+!.env.staging.example
+
