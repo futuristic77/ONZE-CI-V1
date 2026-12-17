@@ -198,6 +198,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Also run API-Football as secondary control source (requires APIFOOTBALL_API_KEY)",
     )
+    parser.add_argument(
+        "--alias-file",
+        default=None,
+        help="Optional path to local JSON file containing approved dynamic club aliases",
+    )
     args = parser.parse_args(argv)
 
     load_server_env(candidate_files=(".env.staging", ".env.server", ".env.local"))
@@ -264,6 +269,26 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         storage = sb_storage
 
+    from onze_scraper.anomalies import detect_anomalies
+    from onze_scraper.canonical import (
+        build_runtime_alias_registry,
+        load_approved_aliases_from_json,
+        load_approved_aliases_from_server,
+    )
+
+    dynamic_rules = ()
+    if args.alias_file:
+        dynamic_rules = load_approved_aliases_from_json(args.alias_file)
+    elif os.environ.get("ONZE_APPROVED_ALIASES_URL"):
+        try:
+            dynamic_rules = load_approved_aliases_from_server(
+                os.environ["ONZE_APPROVED_ALIASES_URL"],
+                collector_token=os.environ.get("ONZE_INTERNAL_COLLECTOR_TOKEN"),
+            )
+        except Exception:
+            dynamic_rules = ()
+    alias_registry = build_runtime_alias_registry(dynamic_rules)
+
     providers = build_default_providers(include_api_football=args.include_api_football)
 
     pipeline = Ligue1IngestionPipeline(providers=providers, storage=storage)
@@ -273,12 +298,20 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"error": str(exc), "error_type": "ConcurrentPipelineRunError"}), file=sys.stderr)
         return 3
 
+    anomalies = detect_anomalies(
+        report.bundles,
+        report,
+        requested_season=args.season,
+        registry=alias_registry,
+    )
+
     summary = {
         "season": args.season,
         "dry_run": args.dry_run,
         "run_id": persist.run_id,
         "run_status": persist.run_status,
         "run_status_confirmed": persist.run_status_confirmed,
+        "dynamic_aliases_loaded": len(dynamic_rules),
         "snapshots_saved": persist.snapshots_saved,
         "staging_records_saved": persist.staging_records_saved,
         "staging_records_unchanged_skipped": persist.staging_records_unchanged_skipped,
@@ -286,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
         "staging_records_superseded_orphans": persist.staging_records_superseded_orphans,
         "duplicates_collapsed": report.duplicates_collapsed,
         "discrepancies_detected": len(report.discrepancies),
+        "anomalies_detected": len(anomalies),
         "discrepancies_saved": persist.discrepancies_saved,
         "discrepancies_unchanged_skipped": persist.discrepancies_unchanged_skipped,
         "discrepancies_reopened": persist.discrepancies_reopened,

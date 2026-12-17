@@ -39,6 +39,8 @@ const ALLOWED_RUNTIME_ENV_KEYS = [
   'STAGING_SUPABASE_PUBLISHABLE_KEY',
   'STAGING_ADMIN_TEST_JWT',
   'STAGING_NONADMIN_TEST_JWT',
+  'ONZE_APPROVED_ALIASES_URL',
+  'ONZE_INTERNAL_COLLECTOR_TOKEN',
 ] as const
 
 export function buildPythonChildEnv(sourceEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -74,6 +76,7 @@ export function redactSecrets(text: string, sourceEnv: NodeJS.ProcessEnv = proce
     'STAGING_SUPABASE_PUBLISHABLE_KEY',
     'STAGING_ADMIN_TEST_JWT',
     'STAGING_NONADMIN_TEST_JWT',
+    'ONZE_INTERNAL_COLLECTOR_TOKEN',
     'APIFOOTBALL_API_KEY',
   ] as const) {
     const val = sourceEnv[key]

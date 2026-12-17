@@ -95,10 +95,11 @@ class EditorialDecision:
     dossier_ref: str = "docs/audits/phase-3.13-arbitrage-editorial.md"
     reason: str = ""
     evidence_urls: tuple[str, ...] = ()
+    provenance_notes: dict[str, Any] = field(default_factory=dict)
 
 
-# Phase 3.14B explicitly authorized editorial decisions ONLY.
-# NOTE: J2 ASEC-Stella and J5 SOL-ES Agboville are EXPLICITLY EXCLUDED (not authorized).
+# Phase 3.14B & Phase 3.16B explicitly authorized editorial decisions ONLY.
+# NOTE: J5 SOL-ES Agboville remains EXPLICITLY EXCLUDED (not authorized, stays pending).
 APPROVED_DISCREPANCY_LOCKS: tuple[DiscrepancyLock, ...] = (
     DiscrepancyLock(
         discrepancy_id="44c833f7-5905-4887-835a-20e18853a945",
@@ -199,6 +200,110 @@ APPROVED_DISCREPANCY_LOCKS: tuple[DiscrepancyLock, ...] = (
             "https://10namic.ci/competitions/ligue-1",
             "https://www.asec.ci/season/ranking",
             "https://afad.ci/club/es-dagboville/",
+        ),
+    ),
+    DiscrepancyLock(
+        discrepancy_id="lock-316b-j2-home-afad-10namic",
+        season="2026-2027",
+        entity_type="match",
+        dedupe_key="match:2026-2027:j2:asec-mimosas-vs-stella-club",
+        field_name="home_score",
+        primary_source="afad",
+        primary_value="0",
+        secondary_source="10namic",
+        secondary_value="1",
+        resolution_status="accepted_primary",
+        retained_value="0",
+        resolved_by="system:editorial-arbitration-phase-3.16b",
+        resolved_at="2026-12-17T03:40:00Z",
+        dossier_ref="docs/audits/phase-3.16b-arbitrage-j2.md",
+        reason=(
+            "Arbitrage éditorial autorisé (Phase 3.16B) : J2 ASEC Mimosas 0-0 Stella Club confirmé "
+            "par asec.ci/season/results, afad.ci et l'arithmétique des classements ; divergence 10namic 1-1 écartée."
+        ),
+        evidence_urls=(
+            "https://www.asec.ci/season/results",
+            "https://afad.ci/match/j2-asec-vs-stella/",
+            "https://www.asec.ci/season/ranking",
+            "https://afad.ci/classement/classement-ligue1/",
+            "https://10namic.ci/competitions/ligue-1",
+        ),
+    ),
+    DiscrepancyLock(
+        discrepancy_id="lock-316b-j2-away-afad-10namic",
+        season="2026-2027",
+        entity_type="match",
+        dedupe_key="match:2026-2027:j2:asec-mimosas-vs-stella-club",
+        field_name="away_score",
+        primary_source="afad",
+        primary_value="0",
+        secondary_source="10namic",
+        secondary_value="1",
+        resolution_status="accepted_primary",
+        retained_value="0",
+        resolved_by="system:editorial-arbitration-phase-3.16b",
+        resolved_at="2026-12-17T03:40:00Z",
+        dossier_ref="docs/audits/phase-3.16b-arbitrage-j2.md",
+        reason=(
+            "Arbitrage éditorial autorisé (Phase 3.16B) : J2 ASEC Mimosas 0-0 Stella Club confirmé "
+            "par asec.ci/season/results, afad.ci et l'arithmétique des classements ; divergence 10namic 1-1 écartée."
+        ),
+        evidence_urls=(
+            "https://www.asec.ci/season/results",
+            "https://afad.ci/match/j2-asec-vs-stella/",
+            "https://www.asec.ci/season/ranking",
+            "https://afad.ci/classement/classement-ligue1/",
+            "https://10namic.ci/competitions/ligue-1",
+        ),
+    ),
+    DiscrepancyLock(
+        discrepancy_id="lock-316b-j2-home-10namic-asec",
+        season="2026-2027",
+        entity_type="match",
+        dedupe_key="match:2026-2027:j2:asec-mimosas-vs-stella-club",
+        field_name="home_score",
+        primary_source="10namic",
+        primary_value="1",
+        secondary_source="asec",
+        secondary_value="0",
+        resolution_status="accepted_secondary",
+        retained_value="0",
+        resolved_by="system:editorial-arbitration-phase-3.16b",
+        resolved_at="2026-12-17T03:40:00Z",
+        dossier_ref="docs/audits/phase-3.16b-arbitrage-j2.md",
+        reason=(
+            "Arbitrage éditorial autorisé (Phase 3.16B) : J2 ASEC Mimosas 0-0 Stella Club confirmé "
+            "par asec.ci/season/results, afad.ci et l'arithmétique des classements ; divergence 10namic 1-1 écartée."
+        ),
+        evidence_urls=(
+            "https://www.asec.ci/season/results",
+            "https://afad.ci/match/j2-asec-vs-stella/",
+            "https://10namic.ci/competitions/ligue-1",
+        ),
+    ),
+    DiscrepancyLock(
+        discrepancy_id="lock-316b-j2-away-10namic-asec",
+        season="2026-2027",
+        entity_type="match",
+        dedupe_key="match:2026-2027:j2:asec-mimosas-vs-stella-club",
+        field_name="away_score",
+        primary_source="10namic",
+        primary_value="1",
+        secondary_source="asec",
+        secondary_value="0",
+        resolution_status="accepted_secondary",
+        retained_value="0",
+        resolved_by="system:editorial-arbitration-phase-3.16b",
+        resolved_at="2026-12-17T03:40:00Z",
+        dossier_ref="docs/audits/phase-3.16b-arbitrage-j2.md",
+        reason=(
+            "Arbitrage éditorial autorisé (Phase 3.16B) : J2 ASEC Mimosas 0-0 Stella Club confirmé "
+            "par asec.ci/season/results, afad.ci et l'arithmétique des classements ; divergence 10namic 1-1 écartée."
+        ),
+        evidence_urls=(
+            "https://www.asec.ci/season/results",
+            "https://afad.ci/match/j2-asec-vs-stella/",
+            "https://10namic.ci/competitions/ligue-1",
         ),
     ),
 )
@@ -318,6 +423,83 @@ APPROVED_EDITORIAL_DECISIONS: tuple[EditorialDecision, ...] = (
             "https://afad.ci/club/yamoussoukro-fc/",
             "https://10namic.ci/competitions/ligue-1",
         ),
+    ),
+    EditorialDecision(
+        decision_id="DEC-316B-J2-ASEC-STELLA-10NAMIC",
+        season="2026-2027",
+        entity_type="match",
+        dedupe_key="match:2026-2027:j2:asec-mimosas-vs-stella-club",
+        target_sources=("10namic",),
+        expected_raw_values={"status": "finished", "home_score": 1, "away_score": 1},
+        retained_values={
+            "status": "finished",
+            "home_score": 0,
+            "away_score": 0,
+            "kickoff_at": "2026-10-04T00:00:00Z",
+            "venue": "Stade Alassane Ouattara d'Ebimpé",
+            "season_verified": True,
+            "quarantine_reason": None,
+        },
+        approved_by="system:editorial-arbitration-phase-3.16b",
+        approved_at="2026-12-17T03:40:00Z",
+        dossier_ref="docs/audits/phase-3.16b-arbitrage-j2.md",
+        reason=(
+            "Arbitrage éditorial autorisé (Phase 3.16B) : J2 ASEC Mimosas 0-0 Stella Club confirmé par "
+            "le site officiel de l'ASEC Mimosas, corroboré par AFAD et les classements indépendants ; "
+            "divergence 10NAMIC 1-1 écartée. Stade retenu depuis le calendrier officiel ASEC avec "
+            "réserve documentaire (des sources secondaires indiquent d'autres stades ; non vérifié "
+            "indépendamment sur le terrain)."
+        ),
+        evidence_urls=(
+            "https://www.asec.ci/season/results",
+            "https://afad.ci/match/j2-asec-vs-stella/",
+            "https://afad.ci/classement/classement-ligue1/",
+            "https://www.asec.ci/season/ranking",
+            "https://10namic.ci/competitions/ligue-1",
+        ),
+        provenance_notes={
+            "venue_value": "Stade Alassane Ouattara d'Ebimpé",
+            "venue_source": "Calendrier officiel de l'ASEC Mimosas (https://www.asec.ci/season/results)",
+            "venue_documentary_reserve": (
+                "Des sources secondaires indiquent d'autres stades (ex. Stade Robert-Champroux sur afad.ci)."
+            ),
+            "venue_verified_independently_on_ground": False,
+        },
+    ),
+    EditorialDecision(
+        decision_id="DEC-316B-J2-ASEC-STELLA-CORROBORATED",
+        season="2026-2027",
+        entity_type="match",
+        dedupe_key="match:2026-2027:j2:asec-mimosas-vs-stella-club",
+        target_sources=("afad", "asec"),
+        expected_raw_values={"status": "finished", "home_score": 0, "away_score": 0},
+        retained_values={
+            "status": "finished",
+            "home_score": 0,
+            "away_score": 0,
+            "venue": "Stade Alassane Ouattara d'Ebimpé",
+            "season_verified": True,
+            "quarantine_reason": None,
+        },
+        approved_by="system:editorial-arbitration-phase-3.16b",
+        approved_at="2026-12-17T03:40:00Z",
+        dossier_ref="docs/audits/phase-3.16b-arbitrage-j2.md",
+        reason=(
+            "Validation éditoriale J2 ASEC Mimosas 0-0 Stella Club sur sources concordantes (Phase 3.16B). "
+            "Stade retenu depuis le calendrier officiel ASEC avec réserve documentaire."
+        ),
+        evidence_urls=(
+            "https://www.asec.ci/season/results",
+            "https://afad.ci/match/j2-asec-vs-stella/",
+        ),
+        provenance_notes={
+            "venue_value": "Stade Alassane Ouattara d'Ebimpé",
+            "venue_source": "Calendrier officiel de l'ASEC Mimosas (https://www.asec.ci/season/results)",
+            "venue_documentary_reserve": (
+                "Des sources secondaires indiquent d'autres stades (ex. Stade Robert-Champroux sur afad.ci)."
+            ),
+            "venue_verified_independently_on_ground": False,
+        },
     ),
 )
 
@@ -454,6 +636,7 @@ def apply_editorial_decisions(
                     "reason": dec.reason,
                     "evidence_urls": list(dec.evidence_urls),
                     "raw_snapshot_hash": m.raw_snapshot_hash,
+                    **({"provenance_notes": dict(dec.provenance_notes)} if dec.provenance_notes else {}),
                 }
                 applied.append(audit_ctx)
                 bundle.errors.append(
@@ -515,3 +698,93 @@ def is_editorial_discrepancy_protected(
         if has_editorial_note_lock or has_editorial_actor:
             return row
     return None
+
+
+PROTECTED_PHASE317_MATCH_KEYS: frozenset[str] = frozenset(
+    {
+        "match:2026-2027:j2:asec-mimosas-vs-stella-club",
+        "match:2026-2027:j5:sol-fc-vs-es-agboville",
+    }
+)
+
+
+def validate_editorial_decision_safety(
+    decision: EditorialDecision,
+    *,
+    protect_phase317_invariants: bool = True,
+) -> None:
+    """
+    Validate that an editorial decision respects human-governance safeguards:
+    - Non-empty justification (>= 8 chars).
+    - Never auto-validates a match score purely from standings arithmetic.
+    - Protects J2 and J5 baseline Phase 3.17 invariants when guard is enabled.
+    """
+    if len((decision.reason or "").strip()) < 8:
+        raise ValueError("Editorial decision requires an explicit human justification (>= 8 characters).")
+    if str(decision.approved_by or "").strip().lower() in {"", "auto", "standings_arithmetic"}:
+        raise ValueError("Editorial decision must be attributed to a human administrator, never automatic arithmetic.")
+    if decision.provenance_notes.get("derived_from_standings_only") is True and decision.set_validated:
+        raise ValueError("Forbidden: cannot auto-validate a match score from standings arithmetic alone.")
+    if protect_phase317_invariants and decision.dedupe_key in PROTECTED_PHASE317_MATCH_KEYS:
+        if decision.decision_id not in {d.decision_id for d in APPROVED_EDITORIAL_DECISIONS}:
+            raise ValueError(
+                f"Protected Phase 3.17 invariant '{decision.dedupe_key}' cannot be modified during development."
+            )
+
+
+def merge_editorial_decisions(
+    dynamic_decisions: Sequence[EditorialDecision] = (),
+    *,
+    base_decisions: Sequence[EditorialDecision] = APPROVED_EDITORIAL_DECISIONS,
+    protect_phase317_invariants: bool = True,
+) -> tuple[EditorialDecision, ...]:
+    merged: dict[str, EditorialDecision] = {d.decision_id: d for d in base_decisions}
+    for dec in dynamic_decisions:
+        validate_editorial_decision_safety(dec, protect_phase317_invariants=protect_phase317_invariants)
+        merged[dec.decision_id] = dec
+    return tuple(merged.values())
+
+
+def export_editorial_registry_snapshot() -> dict[str, Any]:
+    return {
+        "decisions": [
+            {
+                "decision_id": d.decision_id,
+                "season": d.season,
+                "entity_type": d.entity_type,
+                "dedupe_key": d.dedupe_key,
+                "target_sources": list(d.target_sources),
+                "expected_raw_values": dict(d.expected_raw_values),
+                "retained_values": dict(d.retained_values),
+                "set_validated": d.set_validated,
+                "approved_by": d.approved_by,
+                "approved_at": d.approved_at,
+                "dossier_ref": d.dossier_ref,
+                "reason": d.reason,
+                "evidence_urls": list(d.evidence_urls),
+                "provenance_notes": dict(d.provenance_notes),
+            }
+            for d in APPROVED_EDITORIAL_DECISIONS
+        ],
+        "locks": [
+            {
+                "discrepancy_id": lk.discrepancy_id,
+                "season": lk.season,
+                "entity_type": lk.entity_type,
+                "dedupe_key": lk.dedupe_key,
+                "field_name": lk.field_name,
+                "primary_source": lk.primary_source,
+                "primary_value": lk.primary_value,
+                "secondary_source": lk.secondary_source,
+                "secondary_value": lk.secondary_value,
+                "resolution_status": lk.resolution_status,
+                "retained_value": lk.retained_value,
+                "resolved_by": lk.resolved_by,
+                "resolved_at": lk.resolved_at,
+                "reason": lk.reason,
+                "evidence_urls": list(lk.evidence_urls),
+            }
+            for lk in APPROVED_DISCREPANCY_LOCKS
+        ],
+    }
+

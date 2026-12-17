@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 import hashlib
 import json
+from pathlib import Path
 import re
 import unicodedata
-from typing import Any
+import urllib.error
+import urllib.request
+from typing import Any, Callable, Iterable, Sequence
 
 # Canonical Ligue 1 club mapping aligned with ONZE CI slugs & real live 10NAMIC / AFAD labels.
 CANONICAL_CLUBS: dict[str, dict[str, str]] = {
@@ -59,6 +63,11 @@ CLUB_ALIASES: dict[str, str] = {
     "sol": "sol-fc",
     "sol fc": "sol-fc",
     "sol fc abobo": "sol-fc",
+    "stars olympic": "sol-fc",
+    "stars olympic fc": "sol-fc",
+    "stars olympic football club": "sol-fc",
+    "stars olympic football club dabobo": "sol-fc",
+    "stars olympic football club d abobo": "sol-fc",
     "isca": "isca",
     "bouake": "bouake-fc",
     "bouake fc": "bouake-fc",
@@ -119,6 +128,34 @@ POSITION_NORMALIZATION: dict[str, tuple[str, str]] = {
 }
 
 
+class AliasCollisionError(ValueError):
+    """Raised when an alias collides with a distinct canonical club."""
+
+
+@dataclass(frozen=True, slots=True)
+class AliasRule:
+    raw_alias: str
+    normalized_alias: str
+    canonical_slug: str
+    provenance: str = "manual_admin"
+    status: str = "approved"  # "proposed" | "approved" | "rejected" | "deactivated"
+    decided_by: str | None = None
+    decided_at: str | None = None
+    source_sample: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ClubIdentityResolution:
+    canonical_slug: str
+    canonical_name: str
+    raw_name: str
+    normalized_key: str
+    matched: bool
+    is_unknown: bool
+    provenance: str
+    status: str
+
+
 def strip_accents_and_punct(value: str) -> str:
     normalized = unicodedata.normalize("NFKD", value)
     ascii_text = "".join(ch for ch in normalized if not unicodedata.combining(ch))
@@ -131,8 +168,324 @@ def slugify(value: str) -> str:
     return strip_accents_and_punct(value).replace(" ", "-")
 
 
-def normalize_club_name(raw_name: str) -> tuple[str, str]:
+class DynamicAliasRegistry:
+    """
+    Combines canonical club identities with dynamic approved aliases while enforcing
+    collision checks, provenance tracking, and non-auto-merge guarantees.
+    """
+
+    def __init__(
+        self,
+        *,
+        clubs: dict[str, dict[str, str]] | None = None,
+        baseline_aliases: dict[str, str] | None = None,
+        dynamic_rules: Sequence[AliasRule] = (),
+        pending_keys: Iterable[str] = (),
+    ) -> None:
+        self.clubs: dict[str, dict[str, str]] = {
+            slug: dict(meta) for slug, meta in (clubs if clubs is not None else CANONICAL_CLUBS).items()
+        }
+        base_map = baseline_aliases if baseline_aliases is not None else CLUB_ALIASES
+        self._active_aliases: dict[str, str] = {}
+        self._rules_by_key: dict[str, AliasRule] = {}
+        self._pending_keys: set[str] = {strip_accents_and_punct(k) for k in pending_keys if k.strip()}
+        self.history: list[dict[str, Any]] = []
+
+        for key, slug in base_map.items():
+            norm = strip_accents_and_punct(key)
+            if norm and slug in self.clubs:
+                self._active_aliases[norm] = slug
+                self._rules_by_key[norm] = AliasRule(
+                    raw_alias=key,
+                    normalized_alias=norm,
+                    canonical_slug=slug,
+                    provenance="canonical_baseline",
+                    status="approved",
+                )
+
+        for rule in dynamic_rules:
+            self.apply_rule(rule)
+
+    def detect_collision(self, candidate_alias: str, target_slug: str) -> dict[str, Any]:
+        norm = strip_accents_and_punct(candidate_alias)
+        existing_slug = self._active_aliases.get(norm)
+        if not norm:
+            return {
+                "collision": True,
+                "same_club": False,
+                "normalized_alias": norm,
+                "existing_slug": None,
+                "reason": "Alias normalisé vide.",
+            }
+        if target_slug not in self.clubs:
+            return {
+                "collision": True,
+                "same_club": False,
+                "normalized_alias": norm,
+                "existing_slug": existing_slug,
+                "reason": f"Club canonique inconnu '{target_slug}'.",
+            }
+        if existing_slug and existing_slug != target_slug:
+            return {
+                "collision": True,
+                "same_club": False,
+                "normalized_alias": norm,
+                "existing_slug": existing_slug,
+                "reason": (
+                    f"Collision détectée : l'alias '{norm}' est déjà rattaché au club "
+                    f"'{existing_slug}' ({self.clubs[existing_slug]['name']}). "
+                    "Aucune fusion automatique autorisée."
+                ),
+            }
+        return {
+            "collision": False,
+            "same_club": existing_slug == target_slug,
+            "normalized_alias": norm,
+            "existing_slug": existing_slug,
+            "reason": None,
+        }
+
+    def apply_rule(self, rule: AliasRule) -> None:
+        norm = strip_accents_and_punct(rule.normalized_alias or rule.raw_alias)
+        if not norm:
+            raise ValueError("AliasRule requires a non-empty normalized_alias or raw_alias")
+        if rule.canonical_slug not in self.clubs:
+            raise ValueError(f"Unknown canonical club slug '{rule.canonical_slug}' in AliasRule")
+
+        if rule.status == "approved":
+            existing_slug = self._active_aliases.get(norm)
+            if existing_slug and existing_slug != rule.canonical_slug:
+                existing_rule = self._rules_by_key.get(norm)
+                # Only block when collision comes from another approved alias; allow explicit replacement
+                # only when previous alias was explicitly deactivated first.
+                raise AliasCollisionError(
+                    f"Collision sur l'alias '{norm}': déjà attribué à '{existing_slug}' "
+                    f"(provenance={existing_rule.provenance if existing_rule else 'baseline'}), "
+                    f"impossible de l'attribuer silencieusement à '{rule.canonical_slug}'."
+                )
+            self._active_aliases[norm] = rule.canonical_slug
+            self._pending_keys.discard(norm)
+            self._rules_by_key[norm] = AliasRule(
+                raw_alias=rule.raw_alias or norm,
+                normalized_alias=norm,
+                canonical_slug=rule.canonical_slug,
+                provenance=rule.provenance,
+                status="approved",
+                decided_by=rule.decided_by,
+                decided_at=rule.decided_at,
+                source_sample=rule.source_sample,
+            )
+        elif rule.status == "proposed":
+            self._pending_keys.add(norm)
+            self._rules_by_key[norm] = AliasRule(
+                raw_alias=rule.raw_alias or norm,
+                normalized_alias=norm,
+                canonical_slug=rule.canonical_slug,
+                provenance=rule.provenance,
+                status="proposed",
+                decided_by=rule.decided_by,
+                decided_at=rule.decided_at,
+                source_sample=rule.source_sample,
+            )
+        elif rule.status in {"deactivated", "rejected"}:
+            if self._active_aliases.get(norm) == rule.canonical_slug:
+                self._active_aliases.pop(norm, None)
+            self._pending_keys.discard(norm)
+            self._rules_by_key[norm] = AliasRule(
+                raw_alias=rule.raw_alias or norm,
+                normalized_alias=norm,
+                canonical_slug=rule.canonical_slug,
+                provenance=rule.provenance,
+                status=rule.status,
+                decided_by=rule.decided_by,
+                decided_at=rule.decided_at,
+                source_sample=rule.source_sample,
+            )
+        else:
+            raise ValueError(f"Unsupported AliasRule status '{rule.status}'")
+
+        self.history.append(
+            {
+                "normalized_alias": norm,
+                "raw_alias": rule.raw_alias,
+                "canonical_slug": rule.canonical_slug,
+                "status": rule.status,
+                "provenance": rule.provenance,
+                "decided_by": rule.decided_by,
+                "decided_at": rule.decided_at,
+            }
+        )
+
+    def is_pending_alias(self, raw_or_norm: str) -> bool:
+        return strip_accents_and_punct(raw_or_norm) in self._pending_keys
+
+    def active_aliases_for(self, canonical_slug: str) -> list[str]:
+        return sorted(k for k, slug in self._active_aliases.items() if slug == canonical_slug)
+
+    def resolve(self, raw_name: str) -> ClubIdentityResolution:
+        cleaned = re.sub(r"\s+", " ", raw_name).strip()
+        key = strip_accents_and_punct(cleaned)
+        slug = self._active_aliases.get(key)
+        if slug and slug in self.clubs:
+            rule = self._rules_by_key.get(key)
+            return ClubIdentityResolution(
+                canonical_slug=slug,
+                canonical_name=self.clubs[slug]["name"],
+                raw_name=cleaned,
+                normalized_key=key,
+                matched=True,
+                is_unknown=False,
+                provenance=rule.provenance if rule else "canonical_baseline",
+                status="pending" if key in self._pending_keys else "approved",
+            )
+        return ClubIdentityResolution(
+            canonical_slug=slugify(cleaned),
+            canonical_name=cleaned,
+            raw_name=cleaned,
+            normalized_key=key,
+            matched=False,
+            is_unknown=True,
+            provenance="unresolved",
+            status="pending" if key in self._pending_keys else "unknown",
+        )
+
+
+def _validate_alias_server_url(url: str) -> str:
+    clean = url.strip()
+    if clean.startswith("https://"):
+        return clean
+    if clean.startswith("http://127.0.0.1") or clean.startswith("http://localhost"):
+        return clean
+    raise ValueError(f"Refusing insecure non-HTTPS alias endpoint URL: {clean}")
+
+
+def _parse_alias_payload_rows(rows: Sequence[dict[str, Any]]) -> tuple[AliasRule, ...]:
+    rules: list[AliasRule] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        status = str(row.get("validation_status") or row.get("status") or "approved").lower()
+        if status != "approved":
+            continue
+        slug = str(row.get("canonical_slug") or "").strip()
+        raw = str(row.get("raw_alias") or row.get("normalized_alias") or "").strip()
+        norm = strip_accents_and_punct(str(row.get("normalized_alias") or raw))
+        if not slug or not norm:
+            continue
+        rules.append(
+            AliasRule(
+                raw_alias=raw or norm,
+                normalized_alias=norm,
+                canonical_slug=slug,
+                provenance=str(row.get("provenance") or "server_governance"),
+                status="approved",
+                decided_by=row.get("decided_by"),
+                decided_at=row.get("decided_at"),
+                source_sample=row.get("source_sample"),
+            )
+        )
+    return tuple(rules)
+
+
+def load_approved_aliases_from_server(
+    endpoint_url: str,
+    *,
+    bearer_token: str | None = None,
+    collector_token: str | None = None,
+    timeout: float = 8.0,
+    transport: Callable[[str, dict[str, str], float], tuple[int, str]] | None = None,
+) -> tuple[AliasRule, ...]:
+    """
+    Fetch dynamically approved club aliases from the secure ONZE CI server interface
+    (`/api/internal/approved-aliases`) without exposing `service_role` in the browser.
+    """
+    url = _validate_alias_server_url(endpoint_url)
+    headers: dict[str, str] = {"Accept": "application/json"}
+    if bearer_token:
+        headers["Authorization"] = f"Bearer {bearer_token.strip()}"
+    if collector_token:
+        headers["x-onze-collector-token"] = collector_token.strip()
+
+    if transport is not None:
+        status, body = transport(url, headers, timeout)
+    else:
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status = getattr(resp, "status", 200)
+            body = resp.read().decode("utf-8")
+
+    if status != 200:
+        raise RuntimeError(f"Alias endpoint returned HTTP {status}")
+
+    payload = json.loads(body)
+    rows = payload.get("aliases", []) if isinstance(payload, dict) else payload
+    if not isinstance(rows, list):
+        raise RuntimeError("Invalid alias payload structure from server interface")
+    return _parse_alias_payload_rows(rows)
+
+
+def load_approved_aliases_from_postgrest(
+    supabase_url: str,
+    service_role_key: str,
+    *,
+    timeout: float = 8.0,
+    transport: Callable[[str, dict[str, str], float], tuple[int, str]] | None = None,
+) -> tuple[AliasRule, ...]:
+    """Fetch approved club aliases directly from Supabase PostgREST RPC (server/collector side only)."""
+    base = _validate_alias_server_url(supabase_url.rstrip("/"))
+    url = f"{base}/rest/v1/rpc/get_approved_club_aliases"
+    headers = {
+        "apikey": service_role_key.strip(),
+        "Authorization": f"Bearer {service_role_key.strip()}",
+        "Accept": "application/json",
+    }
+    if transport is not None:
+        status, body = transport(url, headers, timeout)
+    else:
+        req = urllib.request.Request(url, headers=headers, method="POST", data=b"{}")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status = getattr(resp, "status", 200)
+            body = resp.read().decode("utf-8")
+
+    if status not in (200, 201):
+        raise RuntimeError(f"PostgREST approved-aliases RPC failed with HTTP {status}")
+    rows = json.loads(body)
+    if not isinstance(rows, list):
+        raise RuntimeError("Expected list response from get_approved_club_aliases()")
+    return _parse_alias_payload_rows(rows)
+
+
+def load_approved_aliases_from_json(file_path: str | Path) -> tuple[AliasRule, ...]:
+    path = Path(file_path)
+    if not path.exists():
+        return ()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data, dict):
+        rows = data.get("aliases", [])
+    elif isinstance(data, list):
+        rows = data
+    else:
+        return ()
+    return _parse_alias_payload_rows(rows)
+
+
+def build_runtime_alias_registry(
+    dynamic_rules: Sequence[AliasRule] = (),
+    *,
+    pending_keys: Iterable[str] = (),
+) -> DynamicAliasRegistry:
+    return DynamicAliasRegistry(dynamic_rules=dynamic_rules, pending_keys=pending_keys)
+
+
+def normalize_club_name(
+    raw_name: str,
+    *,
+    registry: DynamicAliasRegistry | None = None,
+) -> tuple[str, str]:
     """Return `(canonical_slug, canonical_name)` preserving raw name and any legitimate numbers."""
+    if registry is not None:
+        resolved = registry.resolve(raw_name)
+        return resolved.canonical_slug, resolved.canonical_name
     cleaned = re.sub(r"\s+", " ", raw_name).strip()
     key = strip_accents_and_punct(cleaned)
     slug = CLUB_ALIASES.get(key)

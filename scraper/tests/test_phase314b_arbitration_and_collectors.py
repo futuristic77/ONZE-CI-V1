@@ -243,10 +243,12 @@ class TestPhase314BArbitrationAndCollectors(unittest.TestCase):
         self.assertIsNone(ten.standings[0].editorial_decision_id)
         self.assertNotEqual(ten.standings[0].governance_origin, "editorial_arbitrated")
 
-    def test_j2_asec_stella_and_j5_sol_agboville_remain_un_arbitrated_and_divergent(self) -> None:
+    def test_j2_asec_stella_arbitrated_in_316b_while_j5_sol_agboville_remains_un_arbitrated(self) -> None:
         ten = CollectionBundle(source="10namic", season=self.SEASON)
         afad = CollectionBundle(source="afad", season=self.SEASON)
+        asec = CollectionBundle(source="asec", season=self.SEASON)
 
+        # J2: 10NAMIC displays 1-1 vs AFAD / ASEC 0-0 -> authorized in Phase 3.16B
         ten.matches.append(
             self._match(
                 source="10namic", matchday=2,
@@ -263,6 +265,16 @@ class TestPhase314BArbitrationAndCollectors(unittest.TestCase):
                 status="finished", home_score=0, away_score=0,
             )
         )
+        asec.matches.append(
+            self._match(
+                source="asec", matchday=2,
+                home_slug="asec-mimosas", home_name="ASEC Mimosas",
+                away_slug="stella-club", away_name="Stella Club",
+                status="finished", home_score=0, away_score=0,
+            )
+        )
+
+        # J5: 10NAMIC displays 1-1 vs AFAD 1-2 -> EXPLICITLY NOT AUTHORIZED (must remain divergent/blocked)
         ten.matches.append(
             self._match(
                 source="10namic", matchday=5,
@@ -281,16 +293,66 @@ class TestPhase314BArbitrationAndCollectors(unittest.TestCase):
         )
 
         report = reconcile_bundles(
-            [ten, afad],
+            [ten, afad, asec],
             auto_validate_uncontested=False,
             editorial_decisions=APPROVED_EDITORIAL_DECISIONS,
         )
         editorial_logs = [e for b in report.bundles for e in b.errors if e.error_type == "EditorialArbitrationApplied"]
-        self.assertEqual(editorial_logs, [])
-        self.assertEqual(len(report.discrepancies), 3)
-        for m in [*ten.matches, *afad.matches]:
-            self.assertEqual(m.validation_status, ValidationStatus.DIVERGENT)
-            self.assertFalse(can_publish_to_production(m, report.discrepancies))
+        self.assertEqual(len(editorial_logs), 3)
+        j2_log_10 = next(e for e in editorial_logs if e.source == "10namic")
+        self.assertEqual(j2_log_10.context["decision_id"], "DEC-316B-J2-ASEC-STELLA-10NAMIC")
+        self.assertEqual(
+            j2_log_10.context["provenance_notes"]["venue_value"],
+            "Stade Alassane Ouattara d'Ebimpé",
+        )
+        self.assertFalse(j2_log_10.context["provenance_notes"]["venue_verified_independently_on_ground"])
+        self.assertIn("sources secondaires", j2_log_10.context["provenance_notes"]["venue_documentary_reserve"])
+
+        # J2 across all 3 sources is reconciled to 0-0 / finished / validated
+        for j2 in (ten.matches[0], afad.matches[0], asec.matches[0]):
+            self.assertEqual((j2.home_score, j2.away_score), (0, 0))
+            self.assertEqual(j2.status, "finished")
+            self.assertEqual(j2.venue, "Stade Alassane Ouattara d'Ebimpé")
+            self.assertEqual(j2.validation_status, ValidationStatus.VALIDATED)
+            self.assertEqual(j2.governance_origin, "editorial_arbitrated")
+            self.assertTrue(can_publish_to_production(j2, report.discrepancies))
+
+        # Only J5 away_score discrepancy remains (1 discrepancy), keeping J5 divergent and unpublishable
+        self.assertEqual(len(report.discrepancies), 1)
+        self.assertEqual(report.discrepancies[0].dedupe_key, "match:2026-2027:j5:sol-fc-vs-es-agboville")
+        for j5 in (ten.matches[1], afad.matches[1]):
+            self.assertEqual(j5.validation_status, ValidationStatus.DIVERGENT)
+            self.assertFalse(can_publish_to_production(j5, report.discrepancies))
+
+    def test_j5_single_source_remains_pending_without_editorial_decision(self) -> None:
+        ten = CollectionBundle(source="10namic", season=self.SEASON)
+        ten.matches.append(
+            self._match(
+                source="10namic", matchday=5,
+                home_slug="sol-fc", home_name="SOL FC",
+                away_slug="es-agboville", away_name="ES Agboville",
+                status="finished", home_score=1, away_score=1,
+            )
+        )
+        report = reconcile_bundles([ten], auto_validate_uncontested=False, editorial_decisions=APPROVED_EDITORIAL_DECISIONS)
+        self.assertEqual(ten.matches[0].validation_status, ValidationStatus.PENDING)
+        self.assertIsNone(ten.matches[0].editorial_decision_id)
+        self.assertFalse(can_publish_to_production(ten.matches[0], report.discrepancies))
+
+    def test_j2_editorial_decision_does_not_overwrite_if_precondition_differs(self) -> None:
+        ten = CollectionBundle(source="10namic", season=self.SEASON)
+        ten.matches.append(
+            self._match(
+                source="10namic", matchday=2,
+                home_slug="asec-mimosas", home_name="ASEC Mimosas",
+                away_slug="stella-club", away_name="Stella Club",
+                status="finished", home_score=2, away_score=2,
+            )
+        )
+        reconcile_bundles([ten], auto_validate_uncontested=False, editorial_decisions=APPROVED_EDITORIAL_DECISIONS)
+        self.assertEqual((ten.matches[0].home_score, ten.matches[0].away_score), (2, 2))
+        self.assertIsNone(ten.matches[0].editorial_decision_id)
+        self.assertEqual(ten.matches[0].validation_status, ValidationStatus.PENDING)
 
     def test_resolved_editorial_discrepancies_never_auto_reopen_in_storage(self) -> None:
         lock = APPROVED_DISCREPANCY_LOCKS[0]
@@ -572,10 +634,35 @@ class TestPhase314BArbitrationAndCollectors(unittest.TestCase):
 
     def test_with_live_flag_disabled_in_unit_tests(self) -> None:
         with patch.dict("os.environ", {}, clear=False):
-            self.assertEqual(len(APPROVED_EDITORIAL_DECISIONS), 7)
-            self.assertEqual(len(APPROVED_DISCREPANCY_LOCKS), 4)
+            self.assertEqual(len(APPROVED_EDITORIAL_DECISIONS), 9)
+            self.assertEqual(len(APPROVED_DISCREPANCY_LOCKS), 8)
             parsed = json.loads(APPROVED_DISCREPANCY_LOCKS[0].to_resolution_notes())
             self.assertTrue(parsed["prevent_auto_reopen"])
+            j2_lock = next(
+                lock for lock in APPROVED_DISCREPANCY_LOCKS if lock.discrepancy_id == "lock-316b-j2-home-afad-10namic"
+            )
+            j2_diff = DiscrepancyRecord(
+                season=j2_lock.season,
+                entity_type=j2_lock.entity_type,
+                dedupe_key=j2_lock.dedupe_key,
+                field_name=j2_lock.field_name,
+                primary_source=j2_lock.primary_source,
+                primary_value=j2_lock.primary_value,
+                secondary_source=j2_lock.secondary_source,
+                secondary_value=j2_lock.secondary_value,
+                severity="blocking",
+                blocks_publication=True,
+            )
+            self.assertEqual(j2_diff.deduplication_key(), j2_lock.discrepancy_key())
+            j2_row = {
+                "id": j2_lock.discrepancy_id,
+                "discrepancy_key": j2_lock.discrepancy_key(),
+                "resolution_status": j2_lock.resolution_status,
+                "resolved_by": j2_lock.resolved_by,
+                "resolved_at": j2_lock.resolved_at,
+                "resolution_notes": j2_lock.to_resolution_notes(),
+            }
+            self.assertIsNotNone(is_editorial_discrepancy_protected(j2_diff, [j2_row]))
 
 
 if __name__ == "__main__":  # pragma: no cover
