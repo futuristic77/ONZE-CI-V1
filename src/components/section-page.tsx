@@ -8,7 +8,7 @@ import {
 } from '@/components/views/directory-views'
 import { MatchDetailView, MatchesView } from '@/components/views/matches-view'
 import { PlayerProfileView } from '@/components/views/player-profile-view'
-import { PlayersHubView } from '@/components/views/players-hub-view'
+import { PlayersHubView, type PlayersHubTab } from '@/components/views/players-hub-view'
 
 export type SectionVariant =
   | 'competition'
@@ -32,6 +32,7 @@ export interface SectionPageProps {
   clubSlug?: string
   playerSlug?: string
   matchId?: string
+  initialTab?: PlayersHubTab
 }
 
 export function SectionPage({
@@ -41,6 +42,7 @@ export function SectionPage({
   clubSlug = 'demo-abidjan',
   playerSlug = 'koffi-yao',
   matchId = 'asec-afad-j12',
+  initialTab = 'overview',
 }: SectionPageProps) {
   if (adminOnly) return <AdminSafeView />
   if (variant === 'competition') return <CompetitionView />
@@ -48,7 +50,7 @@ export function SectionPage({
   if (variant === 'match') return <MatchDetailView matchId={matchId} />
   if (variant === 'clubs') return <ClubsDirectoryView />
   if (variant === 'club') return <ClubProfileView clubSlug={clubSlug} />
-  if (variant === 'players') return <PlayersHubView />
+  if (variant === 'players') return <PlayersHubView initialTab={initialTab} />
   if (variant === 'player') return <PlayerProfileView playerSlug={playerSlug} />
   if (variant === 'cards') return <CardsShowcaseView />
   if (variant === 'search') return <SearchResultsView query={query} />

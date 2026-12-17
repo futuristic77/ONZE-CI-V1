@@ -278,10 +278,25 @@ function findClubMeta(clubSlug: string, fallbackName?: string): Pick<ClubProfile
   }
 }
 
+export function getDemoPortraitForPositionGroup(positionGroup: PlayerPositionGroup): string {
+  switch (positionGroup) {
+    case 'Gardiens':
+      return '/players/demo-goalkeeper.png'
+    case 'Défenseurs':
+      return '/players/demo-defender.png'
+    case 'Milieux':
+      return '/players/demo-midfielder.png'
+    case 'Attaquants':
+    default:
+      return '/players/demo-forward.png'
+  }
+}
+
 export function adaptDemoPlayer(p: PlayerProfile, season = DEFAULT_SEASON): PublicPlayerRecord {
   const club = getClubBySlug(p.clubSlug)
   const isGk = p.positionGroup === 'Gardiens'
   const gkMeta = isGk ? DEMO_GOALKEEPER_PROFILES[p.slug] : undefined
+  const resolvedDemoPortrait = p.portraitUrl ?? getDemoPortraitForPositionGroup(p.positionGroup)
 
   const evaluation = computePlayerEvaluation({
     positionGroup: p.positionGroup,
@@ -322,8 +337,8 @@ export function adaptDemoPlayer(p: PlayerProfile, season = DEFAULT_SEASON): Publ
     height: p.height,
     foot: p.foot,
     international: p.international,
-    portraitUrl: p.portraitUrl,
-    thumbnailUrl: getPlayerThumbnailUrl(p.portraitUrl),
+    portraitUrl: resolvedDemoPortrait,
+    thumbnailUrl: getPlayerThumbnailUrl(p.portraitUrl) ?? resolvedDemoPortrait,
     dataOrigin: 'demo_showcase',
     sourceLabel: 'Jeu éditorial de démonstration ONZE CI',
     sourceUrl: null,

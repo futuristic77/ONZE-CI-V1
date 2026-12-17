@@ -3689,41 +3689,96 @@ select:focus-visible {
 
   .mobile-bottom-nav {
     position: fixed;
-    left: 10px;
-    right: 10px;
-    bottom: max(10px, env(safe-area-inset-bottom));
+    left: 14px;
+    right: 14px;
+    bottom: max(12px, env(safe-area-inset-bottom));
     z-index: 45;
+    display: block;
+    padding: 6px;
+    border-radius: 28px;
+    background: rgba(246, 249, 247, 0.82);
+    -webkit-backdrop-filter: blur(22px) saturate(140%);
+    backdrop-filter: blur(22px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.94);
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.98),
+      0 14px 36px rgba(14, 24, 18, 0.14),
+      0 2px 8px rgba(14, 24, 18, 0.05);
+    transition: transform 220ms var(--ease-out), box-shadow 220ms var(--ease-out), background 220ms var(--ease-out);
+  }
+
+  .mobile-bottom-nav.is-scrolled {
+    background: rgba(255, 255, 255, 0.90);
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.99),
+      0 18px 40px rgba(14, 24, 18, 0.18);
+  }
+
+  .mobile-bottom-track {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(5, 1fr);
+    align-items: center;
     gap: 2px;
-    padding: 5px;
-    border-radius: 22px;
-    background: rgba(255, 255, 255, 0.98);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    border: 1px solid rgba(20, 23, 21, 0.08);
-    box-shadow: 0 4px 14px rgba(14, 24, 18, 0.08);
+  }
+
+  .mobile-bottom-indicator {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: calc(100% / 5);
+    padding: 3px;
+    pointer-events: none;
+    transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
+    z-index: 1;
+  }
+
+  .mobile-bottom-indicator-pill {
+    width: 100%;
+    height: 100%;
+    border-radius: 20px;
+    background: var(--green);
+    box-shadow: 0 4px 14px rgba(0, 166, 81, 0.38);
   }
 
   .mobile-bottom-item {
+    position: relative;
+    z-index: 2;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
-    min-height: 48px;
-    border-radius: 16px;
+    gap: 2px;
+    min-height: 50px;
+    border-radius: 20px;
     font-size: 10.5px;
-    font-weight: 500;
-    color: rgba(20, 23, 21, 0.62);
-    transition: background 160ms ease, color 160ms ease;
+    font-weight: 600;
+    color: rgba(20, 23, 21, 0.65);
+    transition: color 180ms ease, transform 160ms ease;
+  }
+
+  .mobile-bottom-item:hover {
+    color: var(--black);
+  }
+
+  .mobile-bottom-item:active {
+    transform: scale(0.95);
   }
 
   .mobile-bottom-item.is-active {
-    background: var(--white);
-    color: var(--green);
+    color: var(--white);
     font-weight: 700;
-    box-shadow: 0 3px 10px rgba(14, 24, 18, 0.08);
+  }
+
+  .mobile-bottom-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .mobile-bottom-label {
+    line-height: 1.1;
   }
 }
 
@@ -7791,3 +7846,504 @@ select:focus-visible {
   }
 }
 
+/* ============================================================================
+   ONZE CI — ACCUEIL (BUTEURS / PASSEURS) & PAGE « JOUEURS À SUIVRE »
+   ============================================================================ */
+
+.onze-home-leaders-band {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+  padding-top: 8px;
+}
+
+.onze-home-leader-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.onze-watchlist-page {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.onze-watchlist-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.onze-watchlist-anchors {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-top: 6px;
+  border-top: 1px solid rgba(20, 23, 21, 0.08);
+}
+
+.onze-watchlist-anchors::-webkit-scrollbar {
+  display: none;
+}
+
+.onze-watchlist-anchors a {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+  transition: color 0.16s ease, border-color 0.16s ease;
+}
+
+.onze-watchlist-anchors a:hover {
+  color: #045D30;
+  border-bottom-color: var(--green);
+}
+
+/* Joueur à la une : composition éditoriale asymétrique */
+.onze-watchlist-hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 32px;
+  padding: 30px 32px;
+  border-radius: 24px;
+}
+
+.onze-watchlist-hero-visual {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.onze-watchlist-hero-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.onze-watchlist-hero-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(26px, 3.2vw, 38px);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  color: var(--foreground);
+}
+
+.onze-watchlist-club-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.onze-watchlist-hero-headline {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--foreground);
+}
+
+.onze-watchlist-hero-summary {
+  margin: 0;
+  max-width: 66ch;
+  font-size: 14px;
+  line-height: 1.62;
+  color: var(--muted-foreground);
+}
+
+.onze-watchlist-hero-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-top: 8px;
+}
+
+/* Sections éditoriales par catégorie */
+.onze-watchlist-section {
+  padding-top: 16px;
+  border-top: 1px solid rgba(20, 23, 21, 0.08);
+  gap: 18px;
+}
+
+.onze-watchlist-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  align-items: start;
+  gap: 28px;
+}
+
+.onze-watchlist-layout.is-reversed .onze-watchlist-companions {
+  order: -1;
+}
+
+.onze-watchlist-companions {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.onze-watchlist-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.onze-watchlist-entry.is-lead {
+  padding: 24px;
+  border-radius: 22px;
+}
+
+.onze-watchlist-entry.is-companion {
+  padding: 18px 4px;
+  border-bottom: 1px solid rgba(20, 23, 21, 0.09);
+}
+
+.onze-watchlist-entry.is-companion:last-child {
+  border-bottom: 0;
+}
+
+.onze-watchlist-entry-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.onze-watchlist-entry-id {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.onze-watchlist-entry-id h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(18px, 1.9vw, 22px);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--foreground);
+}
+
+.onze-watchlist-entry-id h3 a:hover {
+  color: #045D30;
+}
+
+.onze-watchlist-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.onze-watchlist-copy strong {
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+.onze-watchlist-copy p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.58;
+  color: var(--muted-foreground);
+}
+
+/* Six attributs ouverts typographiques */
+.onze-watchlist-attrs {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid rgba(20, 23, 21, 0.08);
+  border-bottom: 1px solid rgba(20, 23, 21, 0.08);
+}
+
+.onze-watchlist-attr-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.onze-watchlist-attr-cell span {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--muted-foreground);
+}
+
+.onze-watchlist-attr-cell strong {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  color: #045D30;
+  line-height: 1.05;
+}
+
+.onze-watchlist-entry-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.onze-watchlist-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.onze-watchlist-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.onze-watchlist-stats small {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.onze-watchlist-stats strong {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--foreground);
+}
+
+@media (max-width: 1040px) {
+  .onze-home-leaders-band {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  .onze-watchlist-hero {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    padding: 22px;
+  }
+
+  .onze-watchlist-hero-visual {
+    justify-content: flex-start;
+  }
+
+  .onze-watchlist-layout {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .onze-watchlist-layout.is-reversed .onze-watchlist-companions {
+    order: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .onze-watchlist-page {
+    gap: 20px;
+  }
+
+  .onze-watchlist-hero {
+    padding: 18px 16px;
+    border-radius: 18px;
+  }
+
+  .onze-watchlist-entry.is-lead {
+    padding: 18px 16px;
+    border-radius: 18px;
+  }
+
+  .onze-watchlist-entry-top {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .onze-watchlist-attrs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px 8px;
+  }
+}
+
+
+
+/* ==========================================================================
+   ONZE CI — GLOBAL MOTION DESIGN & INTERACTIVE PWA SYSTEM
+   ========================================================================== */
+
+@keyframes onzeRouteFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.onze-route-stage {
+  animation: onzeRouteFadeIn 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes onzeRevealUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.onze-reveal-section {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 380ms cubic-bezier(0.16, 1, 0.3, 1), transform 380ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.onze-reveal-section.is-revealed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.onze-stagger-item {
+  animation: onzeRevealUp 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: var(--onze-stagger-delay, 0ms);
+}
+
+.onze-portrait-reveal {
+  overflow: hidden;
+  position: relative;
+}
+
+.onze-portrait-reveal img {
+  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.onze-portrait-reveal:hover img {
+  transform: scale(1.045);
+}
+
+/* Match Card Whole-Card Clickable Stretched Link Pattern */
+.match-glass-card.is-interactive-card,
+.featured-mobile-glass-card.is-interactive-card,
+.home-match-tile {
+  position: relative;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease;
+}
+
+.match-glass-card.is-interactive-card:hover,
+.featured-mobile-glass-card.is-interactive-card:hover,
+.home-match-tile:hover {
+  transform: translateY(-2.5px);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.98),
+    inset 0 -2px 4px rgba(20, 23, 21, 0.08),
+    0 22px 48px rgba(14, 24, 18, 0.14),
+    0 6px 16px rgba(14, 24, 18, 0.06);
+}
+
+.match-glass-card.is-interactive-card:active,
+.featured-mobile-glass-card.is-interactive-card:active,
+.home-match-tile:active {
+  transform: scale(0.985);
+}
+
+.match-card-overlay-link {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  outline: none;
+}
+
+.match-card-overlay-link:focus-visible {
+  box-shadow: 0 0 0 3px rgba(0, 166, 81, 0.45);
+}
+
+/* Ensure non-interactive visual containers let clicks pass through to overlay link */
+.match-glass-card > :not(.match-glass-ribbons):not(.match-card-overlay-link),
+.featured-mobile-glass-card > :not(.featured-mobile-glass-ribbons):not(.match-card-overlay-link) {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Elevate independent secondary elements (club links, badges) above the card overlay link */
+.match-glass-card .match-glass-team,
+.featured-mobile-glass-card .home-match-side,
+.match-glass-card .match-glass-comp,
+.match-glass-card .status-chip {
+  pointer-events: auto;
+  position: relative;
+  z-index: 4;
+}
+
+.match-glass-link.is-cue {
+  pointer-events: none;
+}
+
+/* General micro-interactions on buttons, links, tabs */
+button,
+a,
+.segmented-tab,
+.profile-subnav-tab,
+.btn-green,
+.btn-glass-dark,
+.btn-outline-clean {
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), background 160ms ease, color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+button:active,
+.segmented-tab:active,
+.profile-subnav-tab:active,
+.btn-green:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .onze-route-stage,
+  .onze-reveal-section,
+  .onze-stagger-item,
+  .match-glass-card,
+  .featured-mobile-glass-card,
+  .home-match-tile {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

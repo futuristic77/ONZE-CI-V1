@@ -1,7 +1,10 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, ChevronRight, MapPin } from 'lucide-react'
+import { AnimatedNumber, RevealSection, staggerStyle } from '@/components/motion-primitives'
 import { ClubCrestBadge, StadiumOutlineIcon } from '@/components/onze-visuals'
-import { CLUBS, FIXTURES, NEWS_ITEMS, PLAYERS, STANDINGS_BY_MODE, getClubBySlug, getPlayerThumbnailUrl } from '@/lib/onze-data'
+import { PlayerPortraitWithRating } from '@/components/player-rating-lockup'
+import { CLUBS, FIXTURES, NEWS_ITEMS, STANDINGS_BY_MODE, getClubBySlug } from '@/lib/onze-data'
+import { DEFAULT_SEASON, getDemoPublicPlayers, rankTopAssists, rankTopScorers } from '@/lib/player-analytics'
 
 export function HomeDashboard() {
   const featuredMatches = FIXTURES
@@ -16,7 +19,15 @@ export function HomeDashboard() {
   const secondaryNews = NEWS_ITEMS.slice(1, 3)
   const compactStandings = STANDINGS_BY_MODE.general.slice(0, 5)
   const discoverClubs = CLUBS.filter((c) => c.slug !== 'demo-abidjan').slice(0, 5)
-  const featuredPlayers = PLAYERS.slice(0, 4)
+
+  const demoPlayers = getDemoPublicPlayers(DEFAULT_SEASON)
+  const featuredPlayers = demoPlayers.slice(0, 4)
+  const topScorers = rankTopScorers(demoPlayers, { season: DEFAULT_SEASON }).entries.slice(0, 3)
+  const topAssists = rankTopAssists(demoPlayers, { season: DEFAULT_SEASON }).entries.slice(0, 3)
+  const leadScorer = topScorers[0] ?? null
+  const scorerRunners = topScorers.slice(1, 3)
+  const leadAssister = topAssists[0] ?? null
+  const assisterRunners = topAssists.slice(1, 3)
 
   return (
     <div className="page-shell">
@@ -34,7 +45,13 @@ export function HomeDashboard() {
 
         {/* Mobile Primary Featured Card matching 1000103116.jpg */}
         <div className="mobile-featured-match-only">
-          <div className="featured-mobile-glass-card">
+          <article className="featured-mobile-glass-card is-interactive-card">
+            <Link
+              to="/matchs/$matchId"
+              params={{ matchId: leadMatch.id }}
+              className="match-card-overlay-link"
+              aria-label={`Voir le match ${leadHome.name} contre ${leadAway.name}`}
+            />
             <svg
               className="featured-mobile-glass-ribbons"
               viewBox="0 0 360 230"
@@ -114,16 +131,16 @@ export function HomeDashboard() {
               <span>{leadMatch.venue}</span>
             </div>
 
-            <Link to="/matchs/$matchId" params={{ matchId: leadMatch.id }} className="featured-mobile-glass-cta">
+            <span className="featured-mobile-glass-cta is-cue" aria-hidden="true">
               <span>Voir le match</span>
               <ChevronRight size={16} strokeWidth={2.3} />
-            </Link>
-          </div>
+            </span>
+          </article>
         </div>
 
         {/* Desktop 3-Card Row */}
         <div className="home-matches-cards">
-          {featuredMatches.map((match) => {
+          {featuredMatches.map((match, idx) => {
             const homeClub = getClubBySlug(match.homeSlug)
             const awayClub = getClubBySlug(match.awaySlug)
             const chipClass =
@@ -138,7 +155,8 @@ export function HomeDashboard() {
                 key={match.id}
                 to="/matchs/$matchId"
                 params={{ matchId: match.id }}
-                className="home-match-tile liquid-glass"
+                className="home-match-tile liquid-glass onze-stagger-item"
+                style={staggerStyle(idx, 38, 6)}
               >
                 <div className="home-match-tile-top">
                   <span className={`status-chip ${chipClass}`}>
@@ -238,26 +256,30 @@ export function HomeDashboard() {
 
           <article className="section-card home-section-players">
             <div className="section-header-row">
-              <h2 className="section-title">JOUEURS À SUIVRE</h2>
-              <Link to="/joueurs" className="section-more-link">
-                Voir tous <ChevronRight size={15} />
+              <Link to="/joueurs-a-suivre" className="section-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span>JOUEURS À SUIVRE</span>
+              </Link>
+              <Link to="/joueurs-a-suivre" className="section-more-link">
+                <span>Découvrir la sélection</span>
+                <ChevronRight size={15} />
               </Link>
             </div>
 
             <div className="players-watch-grid">
-              {featuredPlayers.map((player) => {
-                const thumbnailUrl = getPlayerThumbnailUrl(player.portraitUrl)
+              {featuredPlayers.map((player, idx) => {
+                const thumbSrc = player.thumbnailUrl ?? player.portraitUrl
                 return (
                   <Link
                     key={player.id}
                     to="/joueurs/$playerSlug"
                     params={{ playerSlug: player.slug }}
-                    className="player-watch-card"
+                    className="player-watch-card onze-stagger-item"
+                    style={staggerStyle(idx, 40, 6)}
                   >
-                    <div className="player-watch-media">
-                      {thumbnailUrl ? (
+                    <div className="player-watch-media onze-portrait-reveal">
+                      {thumbSrc ? (
                         <img
-                          src={thumbnailUrl}
+                          src={thumbSrc}
                           alt={player.name}
                           width={120}
                           height={122}
@@ -282,8 +304,10 @@ export function HomeDashboard() {
                           {player.lastName[0]}
                         </div>
                       )}
-                      {player.tag && (
-                        <span className={`player-watch-tag ${player.tag.tone}`}>{player.tag.label}</span>
+                      {player.evaluation.overall !== null && (
+                        <span className="player-watch-tag green tabular-nums">
+                          {player.evaluation.overall}/100 · {player.positionCode}
+                        </span>
                       )}
                     </div>
                     <div className="player-watch-info">
@@ -333,7 +357,9 @@ export function HomeDashboard() {
                       <td>{row.played}</td>
                       <td>{row.diff}</td>
                       <td>
-                        <strong>{row.points}</strong>
+                        <strong>
+                          <AnimatedNumber value={row.points} duration={360} startRatio={0.5} />
+                        </strong>
                       </td>
                     </tr>
                   )
@@ -367,6 +393,243 @@ export function HomeDashboard() {
           </article>
         </div>
       </section>
+
+      {/* MISES EN AVANT ACCUEIL : MEILLEURS BUTEURS & MEILLEURS PASSEURS */}
+      <RevealSection as="section" className="onze-home-leaders-band">
+        {/* Colonne 1 : MEILLEURS BUTEURS */}
+        <article className="onze-home-leader-col" aria-labelledby="home-top-scorers-title">
+          <div className="onze-section-head">
+            <div>
+              <span className="section-kicker" style={{ color: '#0EA652' }}>
+                LIGUE 1 IVOIRIENNE · DONNÉES DE DÉMONSTRATION
+              </span>
+              <h2 id="home-top-scorers-title" className="onze-editorial-h2">
+                MEILLEURS BUTEURS
+              </h2>
+            </div>
+            <Link to="/joueurs" search={{ tab: 'scorers' }} className="onze-inline-action">
+              <span>Voir le classement complet</span>
+              <ArrowRight size={14} />
+            </Link>
+          </div>
+
+          {leadScorer && (
+            <Link
+              to="/joueurs/$playerSlug"
+              params={{ playerSlug: leadScorer.player.slug }}
+              className="onze-leader-stage onze-lg-panel"
+            >
+              <div className="onze-leader-rank-col">
+                <span className="onze-leader-rank tabular-nums" style={{ color: '#0EA652' }}>
+                  {leadScorer.displayRank}
+                </span>
+                <div className="onze-leader-metric tabular-nums">
+                  <strong style={{ color: '#0EA652' }}>
+                    <AnimatedNumber value={leadScorer.primaryValue} duration={460} startRatio={0.35} />
+                  </strong>
+                  <span>BUTS</span>
+                </div>
+              </div>
+
+              <div className="onze-leader-visual onze-portrait-reveal">
+                <PlayerPortraitWithRating
+                  name={leadScorer.player.name}
+                  firstName={leadScorer.player.firstName}
+                  lastName={leadScorer.player.lastName}
+                  portraitUrl={leadScorer.player.portraitUrl}
+                  overall={leadScorer.player.evaluation.overall}
+                  evaluationStatus={leadScorer.player.evaluation.status}
+                  clubPrimaryColor={leadScorer.player.clubPrimaryColor}
+                  size="podium"
+                />
+              </div>
+
+              <div className="onze-leader-meta">
+                <h3>{leadScorer.player.name}</h3>
+                <div className="onze-leader-club-row">
+                  <span className="onze-player-club-inline">
+                    <ClubCrestBadge
+                      club={{
+                        name: leadScorer.player.clubName,
+                        shortName: leadScorer.player.clubShortName,
+                        primaryColor: leadScorer.player.clubPrimaryColor,
+                        secondaryColor: leadScorer.player.clubSecondaryColor,
+                      }}
+                      size={18}
+                    />
+                    <span>{leadScorer.player.clubName}</span>
+                  </span>
+                  <span className="onze-dot-sep" aria-hidden="true">·</span>
+                  <span>{leadScorer.player.positionCode}</span>
+                </div>
+              </div>
+            </Link>
+          )}
+
+          {scorerRunners.length > 0 && (
+            <div className="onze-open-rank-list">
+              {scorerRunners.map((item) => (
+                <Link
+                  key={item.player.id}
+                  to="/joueurs/$playerSlug"
+                  params={{ playerSlug: item.player.slug }}
+                  className="onze-open-rank-row"
+                >
+                  <span className="onze-rank-num tabular-nums">{item.displayRank}</span>
+                  <PlayerPortraitWithRating
+                    name={item.player.name}
+                    firstName={item.player.firstName}
+                    lastName={item.player.lastName}
+                    portraitUrl={item.player.thumbnailUrl ?? item.player.portraitUrl}
+                    overall={item.player.evaluation.overall}
+                    evaluationStatus={item.player.evaluation.status}
+                    clubPrimaryColor={item.player.clubPrimaryColor}
+                    size="compact"
+                  />
+                  <div className="onze-rank-identity">
+                    <strong>{item.player.name}</strong>
+                    <span className="onze-player-club-inline">
+                      <ClubCrestBadge
+                        club={{
+                          name: item.player.clubName,
+                          shortName: item.player.clubShortName,
+                          primaryColor: item.player.clubPrimaryColor,
+                          secondaryColor: item.player.clubSecondaryColor,
+                        }}
+                        size={15}
+                      />
+                      <span>{item.player.clubName}</span>
+                    </span>
+                  </div>
+                  <div className="onze-rank-primary-stat tabular-nums">
+                    <strong style={{ color: '#0EA652' }}>
+                      <AnimatedNumber value={item.primaryValue} duration={420} startRatio={0.4} />
+                    </strong>
+                    <small>BUTS</small>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </article>
+
+        {/* Colonne 2 : MEILLEURS PASSEURS */}
+        <article className="onze-home-leader-col" aria-labelledby="home-top-assists-title">
+          <div className="onze-section-head">
+            <div>
+              <span className="section-kicker" style={{ color: '#F27D16' }}>
+                PASSES DÉCISIVES · DONNÉES DE DÉMONSTRATION
+              </span>
+              <h2 id="home-top-assists-title" className="onze-editorial-h2">
+                MEILLEURS PASSEURS
+              </h2>
+            </div>
+            <Link to="/joueurs" search={{ tab: 'assists' }} className="onze-inline-action">
+              <span>Voir le classement complet</span>
+              <ArrowRight size={14} />
+            </Link>
+          </div>
+
+          {leadAssister && (
+            <Link
+              to="/joueurs/$playerSlug"
+              params={{ playerSlug: leadAssister.player.slug }}
+              className="onze-leader-stage onze-lg-panel"
+            >
+              <div className="onze-leader-rank-col">
+                <span className="onze-leader-rank tabular-nums" style={{ color: '#F27D16' }}>
+                  {leadAssister.displayRank}
+                </span>
+                <div className="onze-leader-metric tabular-nums">
+                  <strong style={{ color: '#F27D16' }}>
+                    <AnimatedNumber value={leadAssister.primaryValue} duration={460} startRatio={0.35} />
+                  </strong>
+                  <span>PASSES D.</span>
+                </div>
+              </div>
+
+              <div className="onze-leader-visual onze-portrait-reveal">
+                <PlayerPortraitWithRating
+                  name={leadAssister.player.name}
+                  firstName={leadAssister.player.firstName}
+                  lastName={leadAssister.player.lastName}
+                  portraitUrl={leadAssister.player.portraitUrl}
+                  overall={leadAssister.player.evaluation.overall}
+                  evaluationStatus={leadAssister.player.evaluation.status}
+                  clubPrimaryColor={leadAssister.player.clubPrimaryColor}
+                  size="podium"
+                />
+              </div>
+
+              <div className="onze-leader-meta">
+                <h3>{leadAssister.player.name}</h3>
+                <div className="onze-leader-club-row">
+                  <span className="onze-player-club-inline">
+                    <ClubCrestBadge
+                      club={{
+                        name: leadAssister.player.clubName,
+                        shortName: leadAssister.player.clubShortName,
+                        primaryColor: leadAssister.player.clubPrimaryColor,
+                        secondaryColor: leadAssister.player.clubSecondaryColor,
+                      }}
+                      size={18}
+                    />
+                    <span>{leadAssister.player.clubName}</span>
+                  </span>
+                  <span className="onze-dot-sep" aria-hidden="true">·</span>
+                  <span>{leadAssister.player.positionCode}</span>
+                </div>
+              </div>
+            </Link>
+          )}
+
+          {assisterRunners.length > 0 && (
+            <div className="onze-open-rank-list">
+              {assisterRunners.map((item) => (
+                <Link
+                  key={item.player.id}
+                  to="/joueurs/$playerSlug"
+                  params={{ playerSlug: item.player.slug }}
+                  className="onze-open-rank-row"
+                >
+                  <span className="onze-rank-num tabular-nums">{item.displayRank}</span>
+                  <PlayerPortraitWithRating
+                    name={item.player.name}
+                    firstName={item.player.firstName}
+                    lastName={item.player.lastName}
+                    portraitUrl={item.player.thumbnailUrl ?? item.player.portraitUrl}
+                    overall={item.player.evaluation.overall}
+                    evaluationStatus={item.player.evaluation.status}
+                    clubPrimaryColor={item.player.clubPrimaryColor}
+                    size="compact"
+                  />
+                  <div className="onze-rank-identity">
+                    <strong>{item.player.name}</strong>
+                    <span className="onze-player-club-inline">
+                      <ClubCrestBadge
+                        club={{
+                          name: item.player.clubName,
+                          shortName: item.player.clubShortName,
+                          primaryColor: item.player.clubPrimaryColor,
+                          secondaryColor: item.player.clubSecondaryColor,
+                        }}
+                        size={15}
+                      />
+                      <span>{item.player.clubName}</span>
+                    </span>
+                  </div>
+                  <div className="onze-rank-primary-stat tabular-nums">
+                    <strong style={{ color: '#F27D16' }}>
+                      <AnimatedNumber value={item.primaryValue} duration={420} startRatio={0.4} />
+                    </strong>
+                    <small>PASSES D.</small>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </article>
+      </RevealSection>
 
       <section className="manifesto-banner" aria-label="Manifeste ONZE CI">
         <strong>SUIVRE · COMPRENDRE · VIBRER</strong>

@@ -36,16 +36,26 @@ const MOBILE_BOTTOM_NAV = [
 
 export function SiteShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const routerStatus = useRouterState({ select: (state) => state.status })
   const navigate = useNavigate()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [searchValue, setSearchValue] = useState('')
+  const [navScrolled, setNavScrolled] = useState(false)
   const isMatchDetail = pathname.startsWith('/matchs/')
+
+  const activeMobileNavIndex = MOBILE_BOTTOM_NAV.findIndex(({ to }) =>
+    to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`),
+  )
 
   const handleSearch = (event: FormEvent) => {
     event.preventDefault()
     setDrawerOpen(false)
     navigate({ to: '/recherche', search: { q: searchValue.trim() } })
   }
+
+  useEffect(() => {
+    setDrawerOpen(false)
+  }, [pathname])
 
   useEffect(() => {
     if (!drawerOpen) return
@@ -55,6 +65,27 @@ export function SiteShell({ children }: { children: ReactNode }) {
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [drawerOpen])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    let frameId = 0
+    const updateScrollState = () => {
+      frameId = 0
+      const scrolled = window.scrollY > 28
+      setNavScrolled((prev) => (prev === scrolled ? prev : scrolled))
+    }
+    const onScroll = () => {
+      if (frameId === 0) {
+        frameId = window.requestAnimationFrame(updateScrollState)
+      }
+    }
+    updateScrollState()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      if (frameId !== 0) window.cancelAnimationFrame(frameId)
+    }
+  }, [])
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -175,8 +206,11 @@ export function SiteShell({ children }: { children: ReactNode }) {
             <Link to="/clubs" className={`mobile-drawer-link${pathname.startsWith('/clubs') ? ' is-active' : ''}`} onClick={() => setDrawerOpen(false)}>
               <Shield size={16} /> Clubs
             </Link>
-            <Link to="/joueurs" className={`mobile-drawer-link${pathname.startsWith('/joueurs') ? ' is-active' : ''}`} onClick={() => setDrawerOpen(false)}>
+            <Link to="/joueurs" className={`mobile-drawer-link${pathname === '/joueurs' || pathname.startsWith('/joueurs/') ? ' is-active' : ''}`} onClick={() => setDrawerOpen(false)}>
               <Users size={16} /> Joueurs
+            </Link>
+            <Link to="/joueurs-a-suivre" className={`mobile-drawer-link${pathname === '/joueurs-a-suivre' ? ' is-active' : ''}`} onClick={() => setDrawerOpen(false)}>
+              <Award size={16} /> Joueurs à suivre
             </Link>
             <Link to="/cartes" className={`mobile-drawer-link${pathname === '/cartes' ? ' is-active' : ''}`} onClick={() => setDrawerOpen(false)}>
               <Award size={16} /> Cartes ONZE CI
@@ -201,6 +235,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
             <Link to="/competition">Classement</Link>
             <Link to="/clubs">Clubs</Link>
             <Link to="/joueurs">Joueurs</Link>
+            <Link to="/joueurs-a-suivre">Joueurs à suivre</Link>
             <Link to="/cartes">Cartes</Link>
             <Link to="/administration">Administration</Link>
           </div>
@@ -208,21 +243,40 @@ export function SiteShell({ children }: { children: ReactNode }) {
         </div>
       </footer>
 
-      <nav className="mobile-bottom-nav" aria-label="Navigation mobile">
-        {MOBILE_BOTTOM_NAV.map(({ to, label, icon: Icon }) => {
-          const active = to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`)
-          return (
-            <Link
-              key={to}
-              to={to}
-              aria-current={active ? 'page' : undefined}
-              className={`mobile-bottom-item${active ? ' is-active' : ''}`}
-            >
-              <Icon size={20} strokeWidth={active ? 2.2 : 1.75} />
-              <span>{label}</span>
-            </Link>
-          )
-        })}
+      <nav
+        className={`mobile-bottom-nav${navScrolled ? ' is-scrolled' : ''}${routerStatus === 'pending' ? ' is-navigating' : ''}`}
+        aria-label="Navigation mobile"
+      >
+        <div className="mobile-bottom-track">
+          <span
+            className={`mobile-bottom-indicator${activeMobileNavIndex >= 0 ? ' is-visible' : ''}`}
+            aria-hidden="true"
+            style={
+              activeMobileNavIndex >= 0
+                ? { transform: `translate3d(${activeMobileNavIndex * 100}%, 0, 0)` }
+                : undefined
+            }
+          >
+            <span className="mobile-bottom-indicator-pill" />
+          </span>
+
+          {MOBILE_BOTTOM_NAV.map(({ to, label, icon: Icon }, idx) => {
+            const active = idx === activeMobileNavIndex
+            return (
+              <Link
+                key={to}
+                to={to}
+                aria-current={active ? 'page' : undefined}
+                className={`mobile-bottom-item${active ? ' is-active' : ''}`}
+              >
+                <span className="mobile-bottom-icon" aria-hidden="true">
+                  <Icon size={19} strokeWidth={active ? 2.2 : 1.8} />
+                </span>
+                <span className="mobile-bottom-label">{label}</span>
+              </Link>
+            )
+          })}
+        </div>
       </nav>
     </div>
   )

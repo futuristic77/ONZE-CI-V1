@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, CalendarDays, Check, Clock3, ShieldCheck, Sparkles, Users } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
+import { AnimatedNumber, staggerStyle } from '@/components/motion-primitives'
 import {
   BenchTwoColumns,
   CrystalDuelCard,
@@ -79,8 +80,19 @@ export function MatchGlassCard({
             ? 'Annulé'
             : 'Suspendu'
 
+  const accessibleTitle =
+    match.homeScore !== null && match.awayScore !== null
+      ? `Voir le match ${homeClub.name} ${match.homeScore} à ${match.awayScore} ${awayClub.name} (${statusPillLabel})`
+      : `Voir le match ${homeClub.name} contre ${awayClub.name} (${statusPillLabel})`
+
   return (
-    <div className={`match-glass-card${isGrid ? ' is-grid-card' : ''}`}>
+    <article className={`match-glass-card is-interactive-card${isGrid ? ' is-grid-card' : ''}`}>
+      <Link
+        to="/matchs/$matchId"
+        params={{ matchId: match.id }}
+        className="match-card-overlay-link"
+        aria-label={accessibleTitle}
+      />
       <svg className="match-glass-ribbons" viewBox="0 0 740 410" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <linearGradient id={`mh-tl-green-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -211,14 +223,14 @@ export function MatchGlassCard({
 
         <span className="match-glass-footer-divider" aria-hidden="true" />
 
-        <Link to="/matchs/$matchId" params={{ matchId: match.id }} className="match-glass-link">
+        <span className="match-glass-link is-cue" aria-hidden="true">
           <span>Détails du match</span>
-          <span className="match-glass-arrow-circle" aria-hidden="true">
+          <span className="match-glass-arrow-circle">
             <ArrowRight size={12} strokeWidth={2.2} />
           </span>
-        </Link>
+        </span>
       </div>
-    </div>
+    </article>
   )
 }
 
@@ -241,7 +253,7 @@ export function MatchHeroLiquidGlass({ match, footerSlot }: { match: FixtureItem
         <path d="M910 0 C855 82 780 155 685 215" fill="none" stroke="rgba(255,255,255,0.65)" strokeWidth="2.5" />
       </svg>
 
-      <div className="match-glass-hero-wrap">
+      <div key={match.id} className="match-glass-hero-wrap onze-hero-switch">
         <MatchGlassCard match={match} variant="hero" />
         <div className="match-glass-floor-reflection" aria-hidden="true" />
       </div>
@@ -408,9 +420,11 @@ export function MatchesView() {
           </div>
         </div>
 
-        <div className="matches-glass-grid">
-          {list.map((m) => (
-            <MatchGlassCard key={m.id} match={m} variant="grid" />
+        <div key={filterStatus} className="matches-glass-grid onze-filter-stage">
+          {list.map((m, idx) => (
+            <div key={m.id} className="onze-stagger-item" style={staggerStyle(idx, 36, 8)}>
+              <MatchGlassCard match={m} variant="grid" />
+            </div>
           ))}
         </div>
       </section>
@@ -431,6 +445,15 @@ function WhistleIcon() {
       <path d="M12.5 5V3.5M9.5 5.6L8.5 4.2M15.5 5.6L16.5 4.2" stroke="#4B5563" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   )
+}
+
+function RenderMatchStatValue({ raw }: { raw: string }) {
+  const trimmed = raw.trim()
+  const match = /^(\d+(?:[.,]\d+)?)(%?)$/.exec(trimmed)
+  if (!match) return <>{raw}</>
+  const numeric = Number(match[1].replace(',', '.'))
+  const decimals = match[1].includes('.') || match[1].includes(',') ? 1 : 0
+  return <AnimatedNumber value={numeric} decimals={decimals} suffix={match[2]} duration={440} startRatio={0.4} />
 }
 
 function MatchComparisonBars({
@@ -456,20 +479,24 @@ function MatchComparisonBars({
       </div>
 
       <div className="match-stat-bars">
-        {bars.map((row) => {
+        {bars.map((row, idx) => {
           const homePct = Math.max(0, Math.min(100, row.homeRatio))
           const awayPct = 100 - homePct
 
           return (
-            <div key={row.id} className="match-stat-bar-row">
+            <div key={row.id} className="match-stat-bar-row onze-stagger-item" style={staggerStyle(idx, 30, 8)}>
               <div className="match-stat-bar-head tabular-nums">
-                <strong className="is-home">{row.homeValue}</strong>
+                <strong className="is-home">
+                  <RenderMatchStatValue raw={row.homeValue} />
+                </strong>
                 <span>{row.label}</span>
-                <strong className="is-away">{row.awayValue}</strong>
+                <strong className="is-away">
+                  <RenderMatchStatValue raw={row.awayValue} />
+                </strong>
               </div>
               <div className={`match-stat-track${row.isBalancedZero ? ' is-zero' : ''}`}>
-                <i className="is-home" style={{ width: `${homePct}%` }} />
-                <i className="is-away" style={{ width: `${awayPct}%` }} />
+                <i className="is-home onze-bar-grow" style={{ width: `${homePct}%` }} />
+                <i className="is-away onze-bar-grow" style={{ width: `${awayPct}%` }} />
               </div>
             </div>
           )
@@ -534,7 +561,7 @@ export function MatchDetailView({ matchId }: { matchId: string }) {
       </div>
 
       {activeTab === 'apercu' && (
-        <div className="match-overview-grid">
+        <div key="apercu" className="match-overview-grid onze-tab-stage">
           <section className="section-card match-glass-panel" aria-label="Chronologie du match">
             <div className="section-header-row" style={{ marginBottom: 14 }}>
               <div>
@@ -611,7 +638,7 @@ export function MatchDetailView({ matchId }: { matchId: string }) {
       )}
 
       {activeTab === 'compositions' && (
-        <div className="match-compositions-stack">
+        <div key="compositions" className="match-compositions-stack onze-tab-stage">
           <section className="fc-duels-section" aria-label="Duels clés entre joueurs vedettes">
             <div className="section-header-row" style={{ marginBottom: 10 }}>
               <div>
@@ -665,16 +692,18 @@ export function MatchDetailView({ matchId }: { matchId: string }) {
       )}
 
       {activeTab === 'remplacants' && (
-        <MatchSubstitutesView
-          match={match}
-          homeClub={homeClub}
-          awayClub={awayClub}
-          lineup={lineup}
-        />
+        <div key="remplacants" className="onze-tab-stage">
+          <MatchSubstitutesView
+            match={match}
+            homeClub={homeClub}
+            awayClub={awayClub}
+            lineup={lineup}
+          />
+        </div>
       )}
 
       {activeTab === 'stats' && (
-        <section className="section-card match-glass-panel" aria-label="Statistiques complètes du match">
+        <section key="stats" className="section-card match-glass-panel onze-tab-stage" aria-label="Statistiques complètes du match">
           <div className="section-header-row" style={{ marginBottom: 14 }}>
             <div>
               <span className="section-kicker">STATISTIQUES DU MATCH</span>

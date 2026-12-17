@@ -13,6 +13,7 @@ import {
   adaptValidatedGovernancePlayer,
   DEFAULT_SEASON,
   filterAndSortDirectory,
+  getDemoPortraitForPositionGroup,
   getDemoPublicPlayers,
   groupPlayersByPosition,
   rankByOverallRating,
@@ -21,6 +22,11 @@ import {
   rankTopAssists,
   rankTopScorers,
 } from '../../src/lib/player-analytics.ts'
+import {
+  buildWatchlistSections,
+  WATCHLIST_EDITORIAL_CONFIG,
+  YOUTH_MAX_AGE_VERIFIED,
+} from '../../src/lib/player-spotlight.ts'
 import { handleAdminGovernancePost } from '../../src/routes/api.admin.governance.ts'
 import { handleAdminSessionPost } from '../../src/routes/api.admin.session.ts'
 import { handlePublicPlayersGet } from '../../src/routes/api.players.ts'
@@ -337,3 +343,144 @@ test('Governance & /api/players: excludes quarantined/unverified players, strips
     fs.rmSync(tmpDir, { recursive: true, force: true })
   }
 })
+
+test('Watchlist editorial (/joueurs-a-suivre): builds curated sections, enforces verified youth age <= 22, supports extensible config, and isolates portraits', () => {
+  const demo = getDemoPublicPlayers(DEFAULT_SEASON)
+
+  // 1. All 16 demo players resolve illustrative local /players/ portraits without touching validated governance
+  for (const player of demo) {
+    assert.ok(player.portraitUrl && player.portraitUrl.startsWith('/players/'), `Missing demo portrait for ${player.slug}`)
+    const fallback = getDemoPortraitForPositionGroup(player.positionGroup)
+    assert.ok(fallback.startsWith('/players/demo-'), `Expected local demo portrait fallback for ${player.positionGroup}`)
+  }
+
+  // Validated governance player without collected photo must stay null (never filled with illustrative demo photo)
+  const validatedNoPhoto = adaptValidatedGovernancePlayer({
+    id: 'val-no-photo',
+    dedupeKey: 'asec-mimosas::joueur-valide::2026-2027',
+    fullName: 'Joueur Validé Sans Photo',
+    clubSlug: 'asec-mimosas',
+    clubName: 'ASEC Mimosas',
+    season: DEFAULT_SEASON,
+    positionLabel: 'Milieu central',
+    sourceLabel: 'asec.ci',
+    sourceUrl: 'https://asec.ci',
+    validationStatus: 'validated',
+    clubOwnershipVerified: true,
+    seasonVerified: true,
+    createdAt: '2026-12-17T00:00:00Z',
+    updatedAt: '2026-12-17T00:00:00Z',
+  })
+  assert.ok(validatedNoPhoto)
+  assert.equal(validatedNoPhoto.portraitUrl, null)
+  assert.equal(validatedNoPhoto.thumbnailUrl, null)
+
+  // 2. Full demo watchlist includes headline + 5 editorial categories, and youth entries are strictly age <= 22
+  const model = buildWatchlistSections(demo, { season: DEFAULT_SEASON })
+  assert.ok(model.headline, 'Must elect a headline spotlight player')
+  assert.ok(model.totalCurated >= 10)
+  const sectionIds = model.sections.map((s) => s.id)
+  assert.deepEqual(sectionIds, ['offensive', 'midfield', 'defense', 'goalkeeper', 'youth'])
+
+  const youthSection = model.sections.find((s) => s.id === 'youth')
+  assert.ok(youthSection && youthSection.items.length >= 2)
+  for (const item of youthSection.items) {
+    assert.ok(
+      item.player.age !== null && item.player.age <= YOUTH_MAX_AGE_VERIFIED,
+      `Youth entry ${item.player.name} must have known age <= ${YOUTH_MAX_AGE_VERIFIED}`,
+    )
+  }
+
+  // 3. Strict guard: when validated players have age === null (or > 22), youth section must NEVER be fabricated
+  const noAgePool = demo.slice(0, 4).map((p) => ({
+    ...p,
+    dataOrigin: 'validated_governance',
+    age: null,
+  }))
+  const noAgeWatchlist = buildWatchlistSections(noAgePool, { season: DEFAULT_SEASON, config: [] })
+  assert.equal(
+    noAgeWatchlist.sections.some((s) => s.id === 'youth'),
+    false,
+    'Youth section must never be created when ages are unknown',
+  )
+
+  // Even if config explicitly targets 'youth', unknown/older age is filtered out
+  const forcedYouth = buildWatchlistSections(
+    [{ ...demo[0], age: null }, { ...demo[1], age: 27 }],
+    {
+      season: DEFAULT_SEASON,
+      config: [
+        {
+          playerSlug: demo[0].slug,
+          category: 'youth',
+          editorialTag: 'TEST',
+          headline: 'Ne doit pas passer',
+          summary: 'Âge nul interdit.',
+        },
+        {
+          playerSlug: demo[1].slug,
+          category: 'youth',
+          editorialTag: 'TEST',
+          headline: 'Ne doit pas passer',
+          summary: 'Âge > 22 interdit.',
+        },
+      ],
+    },
+  )
+  assert.equal(forcedYouth.sections.some((s) => s.id === 'youth'), false)
+
+  // 4. Config extensibility: custom config updates selection cleanly without touching components
+  assert.ok(WATCHLIST_EDITORIAL_CONFIG.length >= 12)
+  const customWatchlist = buildWatchlistSections(demo, {
+    season: DEFAULT_SEASON,
+    config: [
+      {
+        playerSlug: 'a-diallo',
+        category: 'headline',
+        editorialTag: 'UNE GARDIEN',
+        headline: 'Gardien à la une',
+        summary: 'Sélection modifiable par configuration.',
+      },
+      {
+        playerSlug: 's-traore',
+        category: 'offensive',
+        editorialTag: 'ATTAQUE',
+        headline: 'Finisseur suivi',
+        summary: 'Uniquement les slots configurés.',
+      },
+    ],
+  })
+  assert.equal(customWatchlist.headline?.player.slug, 'a-diallo')
+  assert.equal(customWatchlist.sections.length, 1)
+  assert.equal(customWatchlist.sections[0].items[0].player.slug, 's-traore')
+})
+
+test('Homepage showcases & routing: Top 3 Scorers/Assists ordering and /joueurs-a-suivre route wiring', () => {
+  const demo = getDemoPublicPlayers(DEFAULT_SEASON)
+  const top3Scorers = rankTopScorers(demo, { season: DEFAULT_SEASON }).entries.slice(0, 3)
+  const top3Assists = rankTopAssists(demo, { season: DEFAULT_SEASON }).entries.slice(0, 3)
+
+  assert.equal(top3Scorers.length, 3)
+  assert.equal(top3Scorers[0].displayRank, '1er ex æquo')
+  assert.equal(top3Scorers[0].primaryValue, 12)
+  assert.equal(top3Scorers[1].displayRank, '1er ex æquo')
+  assert.equal(top3Scorers[1].primaryValue, 12)
+  assert.ok(top3Scorers[2].primaryValue <= 12)
+
+  assert.equal(top3Assists.length, 3)
+  assert.equal(top3Assists[0].player.slug, 'k-doumbia')
+  assert.equal(top3Assists[0].primaryValue, 10)
+  assert.equal(top3Assists[0].displayRank, '1er')
+
+  const repoRoot = path.resolve(import.meta.dirname, '..', '..')
+  const routeTree = fs.readFileSync(path.join(repoRoot, 'src/routeTree.gen.ts'), 'utf8')
+  assert.ok(routeTree.includes("'/joueurs-a-suivre'"), 'Generated route tree must expose /joueurs-a-suivre')
+
+  const homeDashboard = fs.readFileSync(path.join(repoRoot, 'src/components/home-dashboard.tsx'), 'utf8')
+  assert.ok(homeDashboard.includes('to="/joueurs-a-suivre"'), 'Homepage Joueurs à suivre must link to /joueurs-a-suivre')
+  assert.ok(homeDashboard.includes("search={{ tab: 'scorers' }}"), 'Homepage scorers must link to /joueurs?tab=scorers')
+  assert.ok(homeDashboard.includes("search={{ tab: 'assists' }}"), 'Homepage assists must link to /joueurs?tab=assists')
+  assert.ok(homeDashboard.includes('MEILLEURS BUTEURS'))
+  assert.ok(homeDashboard.includes('MEILLEURS PASSEURS'))
+})
+

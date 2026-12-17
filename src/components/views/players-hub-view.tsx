@@ -321,9 +321,24 @@ function FullRankedLeaderboard({
   )
 }
 
-export function PlayersHubView() {
-  const [activeTab, setActiveTab] = useState<PlayersHubTab>('overview')
+const VALID_TABS = new Set<PlayersHubTab>([
+  'overview',
+  'scorers',
+  'assists',
+  'decisive',
+  'goalkeepers',
+  'ratings',
+  'directory',
+])
+
+export function PlayersHubView({ initialTab = 'overview' }: { initialTab?: PlayersHubTab }) {
+  const normalizedInitial: PlayersHubTab = VALID_TABS.has(initialTab) ? initialTab : 'overview'
+  const [activeTab, setActiveTab] = useState<PlayersHubTab>(normalizedInitial)
   const [sourceMode, setSourceMode] = useState<SourceDatasetMode>('demo')
+
+  useEffect(() => {
+    setActiveTab(normalizedInitial)
+  }, [normalizedInitial])
   const [selectedSeason, setSelectedSeason] = useState<string>(DEFAULT_SEASON)
   const [selectedClub, setSelectedClub] = useState<string>('all')
   const [ratingsPosFilter, setRatingsPosFilter] = useState<PlayerPositionGroup | 'Tous'>('Tous')
