@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Iterable
+from typing import Iterable, Sequence
 
 from onze_scraper.contracts import (
     ClubRecord,
@@ -15,8 +15,14 @@ from onze_scraper.contracts import (
     SourcePriority,
     StandingRecord,
     ValidationStatus,
+    resolve_governance_state,
 )
-from onze_scraper.validation import validate_match_records, validate_standing_records
+from onze_scraper.editorial_decisions import EditorialDecision, apply_editorial_decisions
+from onze_scraper.validation import (
+    cross_check_standings_vs_matches,
+    validate_match_records,
+    validate_standing_records,
+)
 
 
 SOURCE_PRIORITY_RANK: dict[str, int] = {
@@ -44,23 +50,38 @@ class ReconciliationReport:
     validated_count: int = 0
 
 
+def _record_richness_score(item: object) -> tuple[int, int, int]:
+    """Deterministic tie-break preferring season-verified, non-rejected, metadata-rich records."""
+    verified = 1 if getattr(item, "season_verified", False) else 0
+    not_rejected = 0 if getattr(item, "validation_status", None) == ValidationStatus.REJECTED else 1
+    non_null_fields = sum(
+        1
+        for k, v in vars(item).items()
+        if v is not None and v != "" and not k.startswith("_")
+    ) if hasattr(item, "__dict__") else 0
+    return (verified, not_rejected, non_null_fields)
+
+
 def deduplicate_bundle(bundle: CollectionBundle) -> tuple[CollectionBundle, int]:
     """
     Collapse duplicate records inside a single collection bundle by `(dedupe_key)`
-    while keeping the richest / first deterministic occurrence and counting collapsed dupes.
+    while keeping the richer / season-verified deterministic occurrence and counting collapsed dupes.
     """
     collapsed = 0
 
     def _dedupe_list(items: list, key_fn) -> list:
         nonlocal collapsed
-        seen: dict[str, object] = {}
-        out = []
+        seen_idx: dict[object, int] = {}
+        out: list = []
         for item in items:
             k = key_fn(item)
-            if k in seen:
+            if k in seen_idx:
                 collapsed += 1
+                existing_idx = seen_idx[k]
+                if _record_richness_score(item) > _record_richness_score(out[existing_idx]):
+                    out[existing_idx] = item
                 continue
-            seen[k] = item
+            seen_idx[k] = len(out)
             out.append(item)
         return out
 
@@ -123,23 +144,32 @@ def reconcile_bundles(
     bundles: list[CollectionBundle],
     *,
     auto_validate_uncontested: bool = False,
+    editorial_decisions: Sequence[EditorialDecision] | None = None,
 ) -> ReconciliationReport:
     """
-    Deduplicate per bundle, validate standing math & match consistency, compare
-    records across independent sources, flag divergences, and enforce the anti-auto-publish rule:
+    Deduplicate per bundle, apply explicitly approved editorial decisions (if provided),
+    validate standing math & match consistency, compare records across independent sources,
+    flag divergences, and enforce the anti-auto-publish rule:
     - Any record rejected by ownership guard, season contradiction, or math/match anomaly stays REJECTED.
     - Any record with cross-source divergence is marked DIVERGENT (`blocks_publication=True`).
     - Uncontested single-source records stay PENDING by default (staging review required)
-      unless `auto_validate_uncontested=True`, verified by 2+ agreeing sources, AND `season_verified=True`.
+      unless validated by an explicit editorial decision or `auto_validate_uncontested=True`
+      (when verified by 2+ agreeing sources AND `season_verified=True`).
     """
     total_collapsed = 0
     deduped_bundles: list[CollectionBundle] = []
     for bundle in bundles:
         deduped, count = deduplicate_bundle(bundle)
-        validate_standing_records(deduped.standings, deduped.errors)
-        validate_match_records(deduped.matches, deduped.errors)
         deduped_bundles.append(deduped)
         total_collapsed += count
+
+    if editorial_decisions:
+        apply_editorial_decisions(deduped_bundles, editorial_decisions)
+
+    for deduped in deduped_bundles:
+        validate_standing_records(deduped.standings, deduped.errors)
+        validate_match_records(deduped.matches, deduped.errors)
+        cross_check_standings_vs_matches(deduped.standings, deduped.matches, deduped.errors)
 
     discrepancies: list[DiscrepancyRecord] = []
     seen_discrepancy_keys: set[str] = set()
@@ -170,8 +200,12 @@ def reconcile_bundles(
 
         for dedupe_key, group in by_key.items():
             if len(group) == 1:
-                if group[0].validation_status != ValidationStatus.REJECTED:
-                    group[0].validation_status = ValidationStatus.PENDING
+                rec0 = group[0]
+                if rec0.validation_status != ValidationStatus.REJECTED:
+                    if getattr(rec0, "editorial_decision_id", None) and getattr(rec0, "season_verified", False):
+                        rec0.validation_status = ValidationStatus.VALIDATED
+                    else:
+                        rec0.validation_status = ValidationStatus.PENDING
                 continue
 
             ordered = sorted(group, key=lambda r: get_source_rank(r.source))
@@ -197,15 +231,19 @@ def reconcile_bundles(
                     rec.validation_status = ValidationStatus.DIVERGENT
             else:
                 all_season_verified = all(bool(getattr(r, "season_verified", False)) for r in group)
-                target_status = (
-                    ValidationStatus.VALIDATED
-                    if auto_validate_uncontested
-                    and len({r.source for r in group}) >= 2
-                    and all_season_verified
-                    else ValidationStatus.PENDING
-                )
+                any_editorial = any(bool(getattr(r, "editorial_decision_id", None)) for r in group)
                 for rec in group:
-                    rec.validation_status = target_status
+                    rec_verified = bool(getattr(rec, "season_verified", False))
+                    if any_editorial and rec_verified:
+                        rec.validation_status = ValidationStatus.VALIDATED
+                    elif (
+                        auto_validate_uncontested
+                        and len({r.source for r in group}) >= 2
+                        and all_season_verified
+                    ):
+                        rec.validation_status = ValidationStatus.VALIDATED
+                    else:
+                        rec.validation_status = ValidationStatus.PENDING
 
     all_standings: list[StandingRecord] = [s for b in deduped_bundles for s in b.standings]
     all_matches: list[MatchRecord] = [m for b in deduped_bundles for m in b.matches]
@@ -235,6 +273,9 @@ def reconcile_bundles(
     )
 
     all_records = [*all_standings, *all_matches, *all_players, *all_clubs]
+    for rec in all_records:
+        rec.governance_origin = resolve_governance_state(rec)
+
     report = ReconciliationReport(
         bundles=deduped_bundles,
         discrepancies=discrepancies,

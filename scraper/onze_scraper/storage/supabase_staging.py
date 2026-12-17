@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from onze_scraper.canonical import compute_sha256
+from onze_scraper.canonical import compute_payload_hash, compute_sha256
 from onze_scraper.contracts import (
     CollectionBundle,
     ConcurrentPipelineRunError,
@@ -21,6 +21,7 @@ from onze_scraper.contracts import (
     ErrorLogRecord,
     utc_now_iso,
 )
+from onze_scraper.editorial_decisions import is_editorial_discrepancy_protected
 from onze_scraper.reconciliation import ReconciliationReport
 
 
@@ -33,9 +34,11 @@ class PersistResult:
     staging_records_saved: int = 0
     staging_records_unchanged_skipped: int = 0
     staging_records_versioned: int = 0
+    staging_records_superseded_orphans: int = 0
     discrepancies_saved: int = 0
     discrepancies_unchanged_skipped: int = 0
     discrepancies_reopened: int = 0
+    discrepancies_editorial_protected_skipped: int = 0
     errors_saved: int = 0
     storage_errors: list[ErrorLogRecord] = field(default_factory=list)
 
@@ -133,11 +136,15 @@ class LocalJsonStagingStorage:
                     staged_payload[bucket_name].append(rec.to_row(result.run_id))
                     result.staging_records_saved += 1
 
-        # Deduplicate open discrepancies and reopen resolved ones as new traceable events
+        # Deduplicate open discrepancies, protect editorial arbitrations, and reopen generic resolved ones
         for diff in report.discrepancies:
             d_key = diff.deduplication_key()
             matching = [e for e in existing_events if e.get("discrepancy_key") == d_key]
             if any(e.get("resolution_status") == "open" for e in matching):
+                result.discrepancies_unchanged_skipped += 1
+                continue
+            if is_editorial_discrepancy_protected(diff, matching) is not None:
+                result.discrepancies_editorial_protected_skipped += 1
                 result.discrepancies_unchanged_skipped += 1
                 continue
 
@@ -326,6 +333,76 @@ class SupabasePostgRESTStorage:
         rows = self._request("GET", f"{table}?{q}")
         return rows[0] if rows else None
 
+    def _fetch_current_table_index(
+        self, table: str, source: str, season: str
+    ) -> dict[str, dict[str, Any]]:
+        index: dict[str, dict[str, Any]] = {}
+        page_size = 1000
+        offset = 0
+        while True:
+            q = urllib.parse.urlencode(
+                {
+                    "select": (
+                        "id,dedupe_key,payload_hash,validation_status,"
+                        "season_verified,detected_season,quarantine_reason"
+                    ),
+                    "source": f"eq.{source}",
+                    "season": f"eq.{season}",
+                    "is_current": "eq.true",
+                    "order": "id.asc",
+                    "limit": str(page_size),
+                    "offset": str(offset),
+                }
+            )
+            batch = self._request("GET", f"{table}?{q}") or []
+            for row in batch:
+                d_key = row.get("dedupe_key")
+                if d_key:
+                    index[str(d_key)] = row
+            if len(batch) < page_size:
+                break
+            offset += page_size
+        return index
+
+    @staticmethod
+    def _governance_state_hash(base_payload_hash: str, row: dict[str, Any]) -> str:
+        return compute_payload_hash(
+            {
+                "base_payload_hash": base_payload_hash,
+                "validation_status": row.get("validation_status"),
+                "season_verified": bool(row.get("season_verified", False)),
+                "detected_season": row.get("detected_season"),
+                "quarantine_reason": row.get("quarantine_reason"),
+            }
+        )
+
+    @classmethod
+    def _resolve_effective_payload_hash(
+        cls, row: dict[str, Any], existing_row: dict[str, Any] | None
+    ) -> str:
+        raw_hash = str(row["payload_hash"])
+        if existing_row is None:
+            return raw_hash
+        gov_hash = cls._governance_state_hash(raw_hash, row)
+        existing_hash = existing_row.get("payload_hash")
+        existing_gov = (
+            existing_row.get("validation_status"),
+            bool(existing_row.get("season_verified", False)),
+            existing_row.get("detected_season"),
+            existing_row.get("quarantine_reason"),
+        )
+        new_gov = (
+            row.get("validation_status"),
+            bool(row.get("season_verified", False)),
+            row.get("detected_season"),
+            row.get("quarantine_reason"),
+        )
+        if existing_hash == gov_hash and existing_gov == new_gov:
+            return gov_hash
+        if existing_gov != new_gov:
+            return gov_hash
+        return raw_hash
+
     def _supersede_staging_row(self, table: str, row_id: str) -> None:
         q = urllib.parse.urlencode({"id": f"eq.{row_id}"})
         self._request(
@@ -366,7 +443,7 @@ class SupabasePostgRESTStorage:
                 "select": (
                     "id,discrepancy_key,season,entity_type,dedupe_key,field_name,"
                     "primary_source,primary_value,secondary_source,secondary_value,"
-                    "resolution_status,resolved_at,resolved_by,detected_at,reopened_from_id"
+                    "resolution_status,resolved_at,resolved_by,resolution_notes,detected_at,reopened_from_id"
                 ),
                 "discrepancy_key": f"eq.{d_key}",
                 "order": "detected_at.desc",
@@ -392,6 +469,9 @@ class SupabasePostgRESTStorage:
 
         if any(r.get("resolution_status") == "open" for r in matching):
             return "unchanged_skipped"
+
+        if is_editorial_discrepancy_protected(diff, matching) is not None:
+            return "editorial_arbitrated_skipped"
 
         payload = diff.to_row(run_id)
         payload["discrepancy_key"] = d_key
@@ -555,6 +635,11 @@ class SupabasePostgRESTStorage:
                         snapshot_id_by_hash[(snap.source, snap.content_hash)] = inserted[0]["id"]
                         result.snapshots_saved += 1
 
+                bundle_clean_for_retirement = (
+                    bundle.season_verification_status != "contradictory"
+                    and not any(err.stage in {"robots", "fetch", "parse"} for err in bundle.errors)
+                )
+
                 # 3. Persist normalized staging entities via atomic transactional RPC
                 for table, records in (
                     ("ingest_staging_clubs", bundle.clubs),
@@ -562,9 +647,17 @@ class SupabasePostgRESTStorage:
                     ("ingest_staging_matches", bundle.matches),
                     ("ingest_staging_standings", bundle.standings),
                 ):
+                    if not records:
+                        continue
+                    existing_index = self._fetch_current_table_index(table, bundle.source, season)
+                    emitted_keys: set[str] = set()
                     for rec in records:
+                        emitted_keys.add(rec.dedupe_key)
                         snap_id = snapshot_id_by_hash.get((bundle.source, rec.raw_snapshot_hash or ""))
                         row = rec.to_row(run_id=run_id, raw_snapshot_id=snap_id)
+                        row["payload_hash"] = self._resolve_effective_payload_hash(
+                            row, existing_index.get(rec.dedupe_key)
+                        )
                         action = self._stage_record_atomically(table, row)
                         if action == "unchanged_skipped":
                             result.staging_records_unchanged_skipped += 1
@@ -574,6 +667,13 @@ class SupabasePostgRESTStorage:
                         else:
                             result.staging_records_saved += 1
 
+                    # Non-destructively supersede orphaned active rows ONLY after a clean full-source sweep
+                    if bundle_clean_for_retirement:
+                        for orphan_key, orphan_row in existing_index.items():
+                            if orphan_key not in emitted_keys and orphan_row.get("id"):
+                                self._supersede_staging_row(table, str(orphan_row["id"]))
+                                result.staging_records_superseded_orphans += 1
+
                 for err in bundle.errors:
                     self._request("POST", "ingest_error_logs", payload=err.to_row(run_id))
                     result.errors_saved += 1
@@ -582,6 +682,9 @@ class SupabasePostgRESTStorage:
             for diff in report.discrepancies:
                 action = self._persist_discrepancy(diff, run_id)
                 if action == "unchanged_skipped":
+                    result.discrepancies_unchanged_skipped += 1
+                elif action == "editorial_arbitrated_skipped":
+                    result.discrepancies_editorial_protected_skipped += 1
                     result.discrepancies_unchanged_skipped += 1
                 elif action == "reopened":
                     result.discrepancies_reopened += 1

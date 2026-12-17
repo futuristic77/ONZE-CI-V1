@@ -7,6 +7,7 @@ from pathlib import Path
 
 
 DEFAULT_SERVER_ENV_FILES: tuple[str, ...] = (
+    ".env.staging",
     ".env.server",
     "scraper/.env",
     ".env.local",

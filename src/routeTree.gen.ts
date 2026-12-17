@@ -20,6 +20,8 @@ import { Route as RechercheRouteImport } from './routes/recherche'
 import { Route as ClubsClubSlugRouteImport } from './routes/clubs.$clubSlug'
 import { Route as JoueursPlayerSlugRouteImport } from './routes/joueurs.$playerSlug'
 import { Route as MatchsMatchIdRouteImport } from './routes/matchs.$matchId'
+import { Route as ApiInternalStagingStatusRouteImport } from './routes/api.internal.staging-status'
+import { Route as ApiInternalValprobeRouteImport } from './routes/api.internal.valprobe'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -76,6 +78,17 @@ const MatchsMatchIdRoute = MatchsMatchIdRouteImport.update({
   path: '/$matchId',
   getParentRoute: () => MatchsRoute,
 } as any)
+const ApiInternalStagingStatusRoute =
+  ApiInternalStagingStatusRouteImport.update({
+    id: '/api/internal/staging-status',
+    path: '/api/internal/staging-status',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiInternalValprobeRoute = ApiInternalValprobeRouteImport.update({
+  id: '/api/internal/valprobe',
+  path: '/api/internal/valprobe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -89,6 +102,8 @@ export interface FileRoutesByFullPath {
   '/clubs/$clubSlug': typeof ClubsClubSlugRoute
   '/joueurs/$playerSlug': typeof JoueursPlayerSlugRoute
   '/matchs/$matchId': typeof MatchsMatchIdRoute
+  '/api/internal/staging-status': typeof ApiInternalStagingStatusRoute
+  '/api/internal/valprobe': typeof ApiInternalValprobeRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -102,6 +117,8 @@ export interface FileRoutesByTo {
   '/clubs/$clubSlug': typeof ClubsClubSlugRoute
   '/joueurs/$playerSlug': typeof JoueursPlayerSlugRoute
   '/matchs/$matchId': typeof MatchsMatchIdRoute
+  '/api/internal/staging-status': typeof ApiInternalStagingStatusRoute
+  '/api/internal/valprobe': typeof ApiInternalValprobeRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -116,6 +133,8 @@ export interface FileRoutesById {
   '/clubs/$clubSlug': typeof ClubsClubSlugRoute
   '/joueurs/$playerSlug': typeof JoueursPlayerSlugRoute
   '/matchs/$matchId': typeof MatchsMatchIdRoute
+  '/api/internal/staging-status': typeof ApiInternalStagingStatusRoute
+  '/api/internal/valprobe': typeof ApiInternalValprobeRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -131,6 +150,8 @@ export interface FileRouteTypes {
     | '/clubs/$clubSlug'
     | '/joueurs/$playerSlug'
     | '/matchs/$matchId'
+    | '/api/internal/staging-status'
+    | '/api/internal/valprobe'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -144,6 +165,8 @@ export interface FileRouteTypes {
     | '/clubs/$clubSlug'
     | '/joueurs/$playerSlug'
     | '/matchs/$matchId'
+    | '/api/internal/staging-status'
+    | '/api/internal/valprobe'
   id:
     | '__root__'
     | '/'
@@ -157,6 +180,8 @@ export interface FileRouteTypes {
     | '/clubs/$clubSlug'
     | '/joueurs/$playerSlug'
     | '/matchs/$matchId'
+    | '/api/internal/staging-status'
+    | '/api/internal/valprobe'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -168,6 +193,8 @@ export interface RootRouteChildren {
   JoueursRoute: typeof JoueursRouteWithChildren
   MatchsRoute: typeof MatchsRouteWithChildren
   RechercheRoute: typeof RechercheRoute
+  ApiInternalStagingStatusRoute: typeof ApiInternalStagingStatusRoute
+  ApiInternalValprobeRoute: typeof ApiInternalValprobeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -249,6 +276,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MatchsMatchIdRouteImport
       parentRoute: typeof MatchsRoute
     }
+    '/api/internal/staging-status': {
+      id: '/api/internal/staging-status'
+      path: '/api/internal/staging-status'
+      fullPath: '/api/internal/staging-status'
+      preLoaderRoute: typeof ApiInternalStagingStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/internal/valprobe': {
+      id: '/api/internal/valprobe'
+      path: '/api/internal/valprobe'
+      fullPath: '/api/internal/valprobe'
+      preLoaderRoute: typeof ApiInternalValprobeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -293,6 +334,8 @@ const rootRouteChildren: RootRouteChildren = {
   JoueursRoute: JoueursRouteWithChildren,
   MatchsRoute: MatchsRouteWithChildren,
   RechercheRoute: RechercheRoute,
+  ApiInternalStagingStatusRoute: ApiInternalStagingStatusRoute,
+  ApiInternalValprobeRoute: ApiInternalValprobeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

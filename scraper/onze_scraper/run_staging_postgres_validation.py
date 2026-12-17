@@ -164,12 +164,24 @@ def verify_staging_isolation(env: dict[str, str] | os._Environ[str] = os.environ
     if staging_ref and staging_ref in prod_refs:
         errors.append("STAGING_SUPABASE_URL project ref matches production — refused.")
 
+    if staging_ref and dsn_host:
+        if dsn_host.endswith(".pooler.supabase.com") and not dsn_user.endswith(f".{staging_ref}"):
+            errors.append(
+                f"STAGING_PG_DSN pooler user does not match STAGING project ref '{staging_ref}' — refused."
+            )
+        elif dsn_host.endswith(".supabase.co") and f".{staging_ref}." not in dsn_host:
+            errors.append(
+                f"STAGING_PG_DSN direct host does not match STAGING project ref '{staging_ref}' — refused."
+            )
+
     safe_meta = {
         "staging_dsn_configured": True,
         "staging_dsn_format_valid": not parsed_dsn["userinfo_brackets"] and parsed_dsn["scheme"] in {"postgres", "postgresql"} and bool(dsn_host),
         "staging_pg_host": dsn_host,
         "staging_pg_port": parsed_dsn["port"] or 5432,
         "staging_pg_db": dsn_db or "postgres",
+        "staging_ref": staging_ref,
+        "prod_refs_detected": len(prod_refs),
         "staging_supabase_url_configured": bool(staging_url),
         "staging_distinct_from_production": len(errors) == 0,
     }

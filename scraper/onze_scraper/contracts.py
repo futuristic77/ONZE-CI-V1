@@ -87,6 +87,8 @@ class ClubRecord:
     season_verified: bool = False
     detected_season: str | None = None
     quarantine_reason: str | None = None
+    governance_origin: str = "normalized"  # raw | normalized | verified | editorial_arbitrated | quarantined | unverified
+    editorial_decision_id: str | None = None
 
     def to_row(self, run_id: str | None = None, raw_snapshot_id: str | None = None) -> dict[str, Any]:
         return {
@@ -141,6 +143,8 @@ class PlayerRecord:
     season_verified: bool = False
     detected_season: str | None = None
     quarantine_reason: str | None = None
+    governance_origin: str = "normalized"
+    editorial_decision_id: str | None = None
 
     def to_row(self, run_id: str | None = None, raw_snapshot_id: str | None = None) -> dict[str, Any]:
         return {
@@ -199,6 +203,8 @@ class MatchRecord:
     season_verified: bool = False
     detected_season: str | None = None
     quarantine_reason: str | None = None
+    governance_origin: str = "normalized"
+    editorial_decision_id: str | None = None
 
     def to_row(self, run_id: str | None = None, raw_snapshot_id: str | None = None) -> dict[str, Any]:
         return {
@@ -256,6 +262,8 @@ class StandingRecord:
     season_verified: bool = False
     detected_season: str | None = None
     quarantine_reason: str | None = None
+    governance_origin: str = "normalized"
+    editorial_decision_id: str | None = None
 
     def to_row(self, run_id: str | None = None, raw_snapshot_id: str | None = None) -> dict[str, Any]:
         return {
@@ -417,3 +425,28 @@ class SportsDataProvider(ABC):
     def collect(self, season: str) -> CollectionBundle:
         """Collect raw payloads and emit normalized staging records for Ligue 1."""
         raise NotImplementedError
+
+
+def resolve_governance_state(
+    record: ClubRecord | PlayerRecord | MatchRecord | StandingRecord,
+) -> str:
+    """
+    Distinguish clearly between:
+    - editorial_arbitrated: explicit human-authorized editorial decision applied
+    - quarantined: rejected or carrying a quarantine_reason
+    - verified: validated with season_verified=True without editorial override
+    - unverified: season_verified=False and not rejected
+    - normalized: season_verified=True pending cross-source confirmation
+    """
+    if getattr(record, "editorial_decision_id", None):
+        return "editorial_arbitrated"
+    if (
+        getattr(record, "validation_status", None) == ValidationStatus.REJECTED
+        or bool(getattr(record, "quarantine_reason", None))
+    ):
+        return "quarantined"
+    if not getattr(record, "season_verified", False):
+        return "unverified"
+    if getattr(record, "validation_status", None) == ValidationStatus.VALIDATED:
+        return "verified"
+    return "normalized"

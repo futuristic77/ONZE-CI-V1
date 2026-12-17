@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html as html_lib
 import re
 import urllib.parse
 
@@ -9,6 +10,7 @@ from onze_scraper.canonical import (
     CLUB_ALIASES,
     compute_payload_hash,
     make_club_dedupe_key,
+    make_match_dedupe_key,
     make_player_dedupe_key,
     make_standing_dedupe_key,
     normalize_club_name,
@@ -22,6 +24,7 @@ from onze_scraper.contracts import (
     ClubRecord,
     CollectionBundle,
     ErrorLogRecord,
+    MatchRecord,
     PlayerRecord,
     SourcePriority,
     StandingRecord,
@@ -54,34 +57,59 @@ class AfadCollector(BaseCollector):
         http_client: PoliteHttpClient | None = None,
         *,
         home_url: str = "https://afad.ci/",
+        standings_url: str | None = None,
+        club_match_urls: list[str] | None = None,
         squad_urls: list[str] | None = None,
     ) -> None:
         super().__init__(http_client=http_client)
         self.home_url = home_url
+        self.standings_url = standings_url
+        self.club_match_urls = list(club_match_urls) if club_match_urls is not None else []
         self.squad_urls = squad_urls if squad_urls is not None else ["https://afad.ci/equipe/"]
 
     def collect(self, season: str) -> CollectionBundle:
         bundle = CollectionBundle(source=self.source_name, season=season, provider_mode=self.provider_mode)
 
-        home_resp, home_snap = self.fetch_and_snapshot(bundle, self.home_url)
-        if home_resp is not None and home_snap is not None:
-            standings, clubs = self.parse_standings_html(
-                home_resp.body,
-                url=self.home_url,
-                season=season,
-                snapshot_hash=home_snap.content_hash,
-                errors_out=bundle.errors,
-            )
-            home_detection = extract_html_season_info(home_resp.body, url=self.home_url)
-            apply_page_season_verification(
-                bundle,
-                url=self.home_url,
-                requested_season=season,
-                detection=home_detection,
-                records=[*standings, *clubs],
-            )
-            bundle.standings.extend(standings)
-            bundle.clubs.extend(clubs)
+        standings_targets: list[str] = []
+        if self.standings_url:
+            standings_targets.append(self.standings_url)
+        if self.home_url and self.home_url not in standings_targets:
+            standings_targets.append(self.home_url)
+
+        for st_url in standings_targets:
+            st_resp, st_snap = self.fetch_and_snapshot(bundle, st_url)
+            if st_resp is not None and st_snap is not None:
+                standings, clubs = self.parse_standings_html(
+                    st_resp.body,
+                    url=st_url,
+                    season=season,
+                    snapshot_hash=st_snap.content_hash,
+                    errors_out=bundle.errors,
+                )
+                st_detection = extract_html_season_info(st_resp.body, url=st_url)
+                apply_page_season_verification(
+                    bundle,
+                    url=st_url,
+                    requested_season=season,
+                    detection=st_detection,
+                    records=[*standings, *clubs],
+                )
+                bundle.standings.extend(standings)
+                bundle.clubs.extend(clubs)
+                if standings:
+                    break
+
+        for club_url in self.club_match_urls:
+            club_resp, club_snap = self.fetch_and_snapshot(bundle, club_url)
+            if club_resp is not None and club_snap is not None:
+                club_matches = self.parse_club_matches_html(
+                    club_resp.body,
+                    url=club_url,
+                    season=season,
+                    snapshot_hash=club_snap.content_hash,
+                    errors_out=bundle.errors,
+                )
+                bundle.matches.extend(club_matches)
 
         for squad_url in self.squad_urls:
             if not self.is_allowed_afad_squad_url(squad_url):
@@ -123,13 +151,54 @@ class AfadCollector(BaseCollector):
                         ],
                         taxonomy_seasons=squad_detection.taxonomy_seasons,
                     )
-                apply_page_season_verification(
-                    bundle,
-                    url=squad_url,
-                    requested_season=season,
-                    detection=squad_detection,
-                    records=players,
-                )
+                    apply_page_season_verification(
+                        bundle,
+                        url=squad_url,
+                        requested_season=season,
+                        detection=squad_detection,
+                        records=players,
+                    )
+                elif not squad_detection.found_seasons and len(squad_detection.taxonomy_seasons) > 1:
+                    if season in squad_detection.taxonomy_seasons:
+                        # Card-level season verification was already applied per sc_blogger_item in parse_squad_html.
+                        if bundle.season_verification_status == "unverified" and not bundle.season_diagnostics.get("pages"):
+                            bundle.season_verification_status = "verified"
+                            bundle.detected_season = season
+                        bundle.season_diagnostics.setdefault("pages", []).append(
+                            {
+                                "url": squad_url,
+                                "requested_season": season,
+                                "detected_season": season,
+                                "found_seasons": squad_detection.taxonomy_seasons,
+                                "status": "verified_per_card",
+                                "evidence": [{"source": "sportspress:sp_season_per_card", "season": season, "text": f"sp_season-{season}"}],
+                            }
+                        )
+                    else:
+                        mismatch_detection = SeasonDetectionResult(
+                            detected_season=None,
+                            found_seasons=list(squad_detection.taxonomy_seasons),
+                            evidence=[
+                                {"source": "sportspress:sp_season", "season": s, "text": f"sp_season-{s}"}
+                                for s in squad_detection.taxonomy_seasons
+                            ],
+                            taxonomy_seasons=squad_detection.taxonomy_seasons,
+                        )
+                        apply_page_season_verification(
+                            bundle,
+                            url=squad_url,
+                            requested_season=season,
+                            detection=mismatch_detection,
+                            records=players,
+                        )
+                else:
+                    apply_page_season_verification(
+                        bundle,
+                        url=squad_url,
+                        requested_season=season,
+                        detection=squad_detection,
+                        records=players,
+                    )
                 bundle.players.extend(players)
 
         return bundle
@@ -145,6 +214,45 @@ class AfadCollector(BaseCollector):
         if "/club/" in path:
             return path.endswith("/club/afad-plateau") or path.endswith("/club/afad")
         return True
+
+    _STAFF_ROLE_KEYWORDS = (
+        "entraineur",
+        "coach",
+        "intendant",
+        "medecin",
+        "docteur",
+        "kine",
+        "kinesitherapeute",
+        "preparateur",
+        "president",
+        "directeur",
+        "secretaire",
+        "manager",
+        "analyste",
+        "staff",
+        "soigneur",
+        "recruteur",
+        "team manager",
+    )
+
+    @classmethod
+    def _is_staff_role(cls, raw_position: str | None) -> bool:
+        if not raw_position:
+            return False
+        norm = strip_accents_and_punct(raw_position)
+        return any(kw in norm for kw in cls._STAFF_ROLE_KEYWORDS)
+
+    @staticmethod
+    def _extract_card_seasons(class_attr: str | None) -> list[str]:
+        if not class_attr:
+            return []
+        found: list[str] = []
+        for y1, y2 in re.findall(r"\bsp_season-(20\d{2})[-_](20\d{2})\b", class_attr):
+            if int(y2) == int(y1) + 1:
+                label = f"{y1}-{y2}"
+                if label not in found:
+                    found.append(label)
+        return found
 
     @staticmethod
     def _detect_other_club_mention(text: str) -> str | None:
@@ -280,6 +388,145 @@ class AfadCollector(BaseCollector):
 
         return standings, clubs
 
+    def parse_club_matches_html(
+        self,
+        html: str,
+        *,
+        url: str,
+        season: str,
+        snapshot_hash: str | None = None,
+        errors_out: list[ErrorLogRecord] | None = None,
+    ) -> list[MatchRecord]:
+        """
+        Parse ONLY Ligue 1 `{season}` matches from an AFAD club page (`https://afad.ci/club/<slug>/`).
+        NEVER imports players or squads from club pages (`is_allowed_afad_squad_url` stays isolated).
+        """
+        doc = parse_html(html)
+        event_tables = doc.find_all("table", class_="sp-event-blocks")
+        if not event_tables:
+            return []
+
+        matches: list[MatchRecord] = []
+        for table in event_tables:
+            for row in table.find_all("tr", class_="sp-post"):
+                league_el = row.find(class_="sp-event-league")
+                season_el = row.find(class_="sp-event-season")
+                league_text = strip_accents_and_punct(league_el.get_text() if league_el else "")
+                season_text = (season_el.get_text() if season_el else "").strip()
+
+                if league_text != "ligue 1":
+                    continue
+                if season_text != season:
+                    continue
+
+                title_el = row.find(class_="sp-event-title")
+                title_text = html_lib.unescape(title_el.get_text() if title_el else "").strip()
+                link_el = title_el.find("a") if title_el else None
+                match_url = (link_el.get("href") if link_el else None) or url
+
+                odd_logo = row.find(class_="logo-odd")
+                even_logo = row.find(class_="logo-even")
+                raw_home = html_lib.unescape(odd_logo.get("title") or "") if odd_logo else ""
+                raw_away = html_lib.unescape(even_logo.get("title") or "") if even_logo else ""
+
+                md_match = re.match(r"^\s*J\s*-?\s*(\d+)\b", title_text, re.IGNORECASE)
+                matchday = int(md_match.group(1)) if md_match else None
+
+                if (not raw_home or not raw_away) and title_text:
+                    cleaned_title = re.sub(r"^\s*J\s*-?\s*\d+\s*[-–:]?\s*", "", title_text, flags=re.IGNORECASE).strip()
+                    parts = re.split(r"\s+(?:vs|//)\s+", cleaned_title, maxsplit=1, flags=re.IGNORECASE)
+                    if len(parts) == 2:
+                        raw_home = raw_home or parts[0].strip()
+                        raw_away = raw_away or parts[1].strip()
+
+                if not raw_home or not raw_away:
+                    continue
+
+                if matchday is None:
+                    if errors_out is not None:
+                        errors_out.append(
+                            ErrorLogRecord(
+                                source=self.source_name,
+                                url=match_url,
+                                stage="parse",
+                                error_type="MatchdayMissing",
+                                error_message=f"Skipping Ligue 1 {season} AFAD club event without explicit matchday: '{title_text}'",
+                            )
+                        )
+                    continue
+
+                home_slug, home_name = normalize_club_name(raw_home)
+                away_slug, away_name = normalize_club_name(raw_away)
+
+                res_el = row.find(class_="sp-event-results")
+                score_spans = res_el.find_all(class_="sp-result") if res_el else []
+                home_score: int | None = None
+                away_score: int | None = None
+                kickoff_time_label: str | None = None
+
+                if len(score_spans) >= 2:
+                    home_score = parse_optional_int(score_spans[0].get_text())
+                    away_score = parse_optional_int(score_spans[1].get_text())
+                elif res_el:
+                    res_text = res_el.get_text().strip()
+                    m_score = re.search(r"(\d+)\s*[-–:]\s*(\d+)", res_text)
+                    if re.fullmatch(r"\d{1,2}:\d{2}", res_text):
+                        kickoff_time_label = res_text
+                    elif m_score:
+                        home_score = parse_optional_int(m_score.group(1))
+                        away_score = parse_optional_int(m_score.group(2))
+
+                if home_score is not None and away_score is not None:
+                    status = "finished"
+                elif kickoff_time_label is not None:
+                    status = "scheduled"
+                else:
+                    status = "unknown"
+
+                time_el = row.find("time", class_="sp-event-date")
+                kickoff_at = (time_el.get("content") or "").strip() or None if time_el else None
+
+                venue_el = row.find(class_="sp-event-venue")
+                raw_venue = venue_el.get_text().strip() if venue_el else ""
+                venue = raw_venue if raw_venue and raw_venue.upper() not in {"N/C", "NC", "-", "N/A"} else None
+
+                dedupe_key = make_match_dedupe_key(season, matchday, home_slug, away_slug)
+                payload = {
+                    "matchday": matchday,
+                    "home_club_slug": home_slug,
+                    "away_club_slug": away_slug,
+                    "status": status,
+                    "home_score": home_score,
+                    "away_score": away_score,
+                }
+                matches.append(
+                    MatchRecord(
+                        source=self.source_name,
+                        url=match_url,
+                        season=season,
+                        competition="Ligue 1",
+                        matchday=matchday,
+                        home_club_slug=home_slug,
+                        home_club_name=home_name,
+                        away_club_slug=away_slug,
+                        away_club_name=away_name,
+                        kickoff_at=kickoff_at,
+                        kickoff_time_label=kickoff_time_label,
+                        status=status,
+                        home_score=home_score,
+                        away_score=away_score,
+                        venue=venue,
+                        dedupe_key=dedupe_key,
+                        payload_hash=compute_payload_hash(payload),
+                        validation_status=ValidationStatus.PENDING,
+                        raw_snapshot_hash=snapshot_hash,
+                        season_verified=True,
+                        detected_season=season,
+                    )
+                )
+
+        return matches
+
     def parse_squad_html(
         self,
         html: str,
@@ -335,15 +582,27 @@ class AfadCollector(BaseCollector):
         if not cards:
             sp_tables = doc.find_all("table", class_="sp-player-list")
             for table in sp_tables:
+                header_cells = [strip_accents_and_punct(th.get_text()) for th in table.find_all("th")]
+                num_idx = next((i for i, h in enumerate(header_cells) if h in {"", "no", "num", "numero"} or "#" in h), 0)
+                name_idx = next((i for i, h in enumerate(header_cells) if "joueur" in h or "player" in h or "nom" in h), 1)
+                club_idx = next((i for i, h in enumerate(header_cells) if "club" in h or "equipe" in h or "team" in h), None)
+                pos_idx = next(
+                    (i for i, h in enumerate(header_cells) if "position" in h or "poste" in h or "role" in h),
+                    3 if club_idx == 2 else 2,
+                )
+
                 for row in table.find_all("tr"):
                     cells = row.find_all("td")
                     if len(cells) < 2:
                         continue
                     club_attr = row.get("data-club") or ""
+                    club_cell_text = cells[club_idx].get_text() if club_idx is not None and club_idx < len(cells) else ""
                     row_text = row.get_text()
-                    detected_other = self._detect_other_club_mention(f"{club_attr} {row_text}")
+                    detected_other = self._detect_other_club_mention(f"{club_attr} {club_cell_text} {row_text}")
                     name_link = row.find("a")
-                    full_name = name_link.get_text() if name_link else cells[1].get_text()
+                    full_name = name_link.get_text() if name_link else (
+                        cells[name_idx].get_text() if name_idx < len(cells) else cells[1].get_text()
+                    )
                     if not full_name:
                         continue
                     if detected_other is not None:
@@ -371,8 +630,10 @@ class AfadCollector(BaseCollector):
                             )
                         )
                         continue
-                    shirt_no = parse_optional_int(cells[0].get_text())
-                    raw_pos = cells[2].get_text() if len(cells) > 2 else None
+                    shirt_no = parse_optional_int(cells[num_idx].get_text() if num_idx < len(cells) else None)
+                    raw_pos = cells[pos_idx].get_text() if pos_idx < len(cells) else None
+                    if self._is_staff_role(raw_pos):
+                        continue
                     players.append(
                         self._make_afad_player(
                             url=url,
@@ -427,24 +688,40 @@ class AfadCollector(BaseCollector):
 
             num_node = card.find(class_="player-number")
             role_node = card.find(class_="item-role")
+            raw_pos = role_node.get_text() if role_node else None
+            # Never import technical/medical staff into ingest_staging_players
+            if self._is_staff_role(raw_pos):
+                continue
+
             img_node = card.find("img")
             shirt_no = parse_optional_int(num_node.get_text() if num_node else None)
-            raw_pos = role_node.get_text() if role_node else None
             profile_url = link_node.get("href") if link_node else None
             portrait_url = img_node.get("src") if img_node else None
 
-            players.append(
-                self._make_afad_player(
-                    url=url,
-                    season=season,
-                    full_name=full_name,
-                    shirt_number=shirt_no,
-                    raw_position=raw_pos,
-                    profile_url=profile_url,
-                    portrait_url=portrait_url,
-                    snapshot_hash=snapshot_hash,
-                )
+            player = self._make_afad_player(
+                url=url,
+                season=season,
+                full_name=full_name,
+                shirt_number=shirt_no,
+                raw_position=raw_pos,
+                profile_url=profile_url,
+                portrait_url=portrait_url,
+                snapshot_hash=snapshot_hash,
             )
+            card_seasons = self._extract_card_seasons(card.get("class"))
+            if card_seasons:
+                if season in card_seasons:
+                    player.season_verified = True
+                    player.detected_season = season
+                else:
+                    player.season_verified = False
+                    player.detected_season = card_seasons[-1]
+                    player.validation_status = ValidationStatus.REJECTED
+                    player.quarantine_reason = (
+                        f"Player card tagged only for season(s) {card_seasons}, "
+                        f"not requested '{season}'"
+                    )
+            players.append(player)
 
         return players
 

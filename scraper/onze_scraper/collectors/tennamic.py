@@ -31,15 +31,29 @@ from onze_scraper.validation import apply_page_season_verification, extract_html
 STATUS_MAP: dict[str, str] = {
     "termine": "finished",
     "terminee": "finished",
+    "fin": "finished",
     "ft": "finished",
     "score final": "finished",
     "a venir": "scheduled",
     "programme": "scheduled",
+    "programmee": "scheduled",
     "reporte": "postponed",
     "reportee": "postponed",
+    "ajourne": "postponed",
+    "ajournee": "postponed",
     "suspendu": "suspended",
+    "suspendue": "suspended",
+    "interrompu": "interrupted",
+    "interrompue": "interrupted",
+    "arrete": "interrupted",
+    "arretee": "interrupted",
     "annule": "cancelled",
+    "annulee": "cancelled",
+    "forfait": "cancelled",
     "en direct": "live",
+    "en cours": "live",
+    "mi temps": "live",
+    "mt": "live",
     "live": "live",
 }
 
@@ -158,11 +172,24 @@ class TennamicCollector(BaseCollector):
         return bundle
 
     @staticmethod
-    def _normalize_match_status(raw_status: str | None) -> str:
-        if not raw_status:
-            return "unknown"
-        key = strip_accents_and_punct(raw_status)
-        return STATUS_MAP.get(key, "unknown")
+    def _is_valid_kickoff_time(label: str | None) -> bool:
+        if not label:
+            return False
+        m = re.fullmatch(r"(\d{1,2}):(\d{2})", label.strip())
+        if not m:
+            return False
+        hh, mm = int(m.group(1)), int(m.group(2))
+        return 0 <= hh <= 23 and 0 <= mm <= 59
+
+    @staticmethod
+    def _normalize_match_status(raw_status: str | None, *, kickoff_only_label: str | None = None) -> str:
+        if raw_status:
+            key = strip_accents_and_punct(raw_status)
+            return STATUS_MAP.get(key, "unknown")
+        # Only normalize empty status to 'scheduled' when the center cell is strictly a valid kickoff time (no score)
+        if TennamicCollector._is_valid_kickoff_time(kickoff_only_label):
+            return "scheduled"
+        return "unknown"
 
     def parse_competition_html(
         self,
@@ -270,12 +297,22 @@ class TennamicCollector(BaseCollector):
         # 2. Fixtures & Results sections (`<section aria-labelledby="journee-...">`)
         sections = doc.find_all("section")
         for section in sections:
-            aria = section.get("aria-labelledby") or ""
+            aria = (section.get("aria-labelledby") or "").strip()
+            # Never parse an outer wrapper <section> that encloses child matchday sections
+            nested_matchday_sections = [
+                sub for sub in section.find_all("section")
+                if sub is not section and (sub.get("aria-labelledby") or "").startswith("journee-")
+            ]
+            if nested_matchday_sections and not aria.startswith("journee-"):
+                continue
+
             heading = section.find("h3")
             heading_text = heading.get_text() if heading else aria
-            md_match = re.search(r"(\d+)", heading_text)
             if not aria.startswith("journee-") and "journee" not in strip_accents_and_punct(heading_text):
                 continue
+
+            aria_md = re.match(r"^journee-(\d+)$", aria)
+            md_match = aria_md or re.search(r"(\d+)", heading_text)
             matchday = int(md_match.group(1)) if md_match else None
 
             for li in section.find_all("li"):
@@ -303,22 +340,26 @@ class TennamicCollector(BaseCollector):
                 center_spans = center_node.find_all("span")
                 center_primary = center_spans[0].get_text() if center_spans else center_node.get_text()
                 raw_status = center_spans[1].get_text() if len(center_spans) > 1 else ""
-                # Never auto-convert an ambiguous/missing status into 'finished' or 'scheduled'
-                status = self._normalize_match_status(raw_status)
 
                 home_score: int | None = None
                 away_score: int | None = None
                 kickoff_time_label: str | None = None
 
+                is_pure_kickoff_time = self._is_valid_kickoff_time(center_primary)
+                status = self._normalize_match_status(
+                    raw_status,
+                    kickoff_only_label=center_primary if is_pure_kickoff_time else None,
+                )
+
                 score_match = re.fullmatch(r"(\d+)\s*[-–:]\s*(\d+)", center_primary)
-                if score_match and (":" not in center_primary or status == "finished" or status == "live"):
+                if score_match and (":" not in center_primary or status in {"finished", "live", "interrupted"}):
                     if ":" in center_primary and not re.search(r"\s+:\s+", center_primary):
                         kickoff_time_label = center_primary
                     else:
                         home_score = int(score_match.group(1))
                         away_score = int(score_match.group(2))
-                elif re.fullmatch(r"\d{1,2}:\d{2}", center_primary):
-                    kickoff_time_label = center_primary
+                elif is_pure_kickoff_time:
+                    kickoff_time_label = center_primary.strip()
                 elif center_primary and center_primary not in {"-", "—"}:
                     kickoff_time_label = center_primary
 

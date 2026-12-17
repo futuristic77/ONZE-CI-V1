@@ -79,11 +79,11 @@ class TestPhase39Hardening(unittest.TestCase):
             self.assertEqual(by_slug[slug].standing_indicator, "-1")
             self.assertTrue(by_slug[slug].season_verified)
 
-        # Yakro FC must remain independent from Yamoussoukro FC
-        self.assertIn("yakro-fc", by_slug)
-        self.assertEqual(by_slug["yakro-fc"].club_name, "Yakro FC")
-        self.assertIsNone(by_slug["yakro-fc"].standing_indicator)
-        self.assertNotIn("yamoussoukro-fc", by_slug)
+        # Yakro FC is normalized to Yamoussoukro FC per Phase 3.14B approved editorial decision
+        self.assertIn("yamoussoukro-fc", by_slug)
+        self.assertEqual(by_slug["yamoussoukro-fc"].club_name, "Yamoussoukro FC")
+        self.assertIsNone(by_slug["yamoussoukro-fc"].standing_indicator)
+        self.assertNotIn("yakro-fc", by_slug)
 
         # Legitimate numeric club names must never be stripped of trailing numbers
         self.assertIn("fc-105", by_slug)
@@ -93,7 +93,7 @@ class TestPhase39Hardening(unittest.TestCase):
 
         # Ambiguous match status must NOT be converted automatically to 'finished'
         ambiguous_match = next(m for m in bundle.matches if m.home_club_slug == "us-tchologo")
-        self.assertEqual(ambiguous_match.away_club_slug, "yakro-fc")
+        self.assertEqual(ambiguous_match.away_club_slug, "yamoussoukro-fc")
         self.assertEqual(ambiguous_match.status, "unknown")
         self.assertEqual(ambiguous_match.home_score, 2)
         self.assertEqual(ambiguous_match.away_score, 0)
@@ -107,12 +107,12 @@ class TestPhase39Hardening(unittest.TestCase):
         self.assertEqual(normalize_club_name("US Tchologo"), ("us-tchologo", "US Tchologo"))
         self.assertIn("us-tchologo", CANONICAL_CLUBS)
 
-        # Yakro FC and Yamoussoukro FC must NEVER auto-merge
+        # Yakro FC and Yamoussoukro FC consolidate to Yamoussoukro FC per Phase 3.14B
         yakro = normalize_club_name("Yakro FC")
         yamoussoukro = normalize_club_name("Yamoussoukro FC")
-        self.assertEqual(yakro, ("yakro-fc", "Yakro FC"))
+        self.assertEqual(yakro, ("yamoussoukro-fc", "Yamoussoukro FC"))
         self.assertEqual(yamoussoukro, ("yamoussoukro-fc", "Yamoussoukro FC"))
-        self.assertNotEqual(yakro[0], yamoussoukro[0])
+        self.assertEqual(yakro, yamoussoukro)
 
         # Names containing legitimate numbers or suffixes remain intact
         self.assertEqual(normalize_club_name("FC 105"), ("fc-105", "FC 105"))
@@ -869,6 +869,424 @@ class TestPhase39Hardening(unittest.TestCase):
         )
         self.assertFalse(ok)
         self.assertTrue(any("insecure sslmode" in e for e in errs))
+
+        ok_mismatch, errs_mismatch, _ = verify_staging_isolation(
+            {
+                "SUPABASE_URL": "https://prodprojref12345.supabase.co",
+                "STAGING_SUPABASE_URL": "https://stagingref99999.supabase.co",
+                "STAGING_PG_DSN": "postgresql://postgres.wrongref88888:pw@aws-0-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
+            }
+        )
+        self.assertFalse(ok_mismatch)
+        self.assertTrue(any("does not match STAGING project ref" in e for e in errs_mismatch))
+
+    def test_phase311_tennamic_nested_section_dedupe_and_status_rules(self) -> None:
+        html = """<!DOCTYPE html>
+        <html lang="fr">
+        <head><title>Ligue 1 2026-2027</title></head>
+        <body>
+          <section class="outer-results-container">
+            <h2>Résultats et calendrier</h2>
+            <section aria-labelledby="journee-10">
+              <h3 id="journee-10">Journée 10</h3>
+              <ul>
+                <li><span>SOL FC Abobo</span><span><span>15:30</span></span><span>ASEC Mimosas</span></li>
+                <li><span>Yakro FC</span><span><span>16:00</span></span><span>US Tchologo</span></li>
+              </ul>
+            </section>
+            <section aria-labelledby="journee-9">
+              <h3 id="journee-9">Journée 9</h3>
+              <ul>
+                <li><span>US Tchologo</span><span><span>15:30</span><span>Reporté</span></span><span>Zoman FC</span></li>
+                <li><span>FCA</span><span><span>1 - 0</span><span>Interrompu</span></span><span>SOA</span></li>
+                <li><span>RCA</span><span><span>17:00</span><span>Suspendu</span></span><span>ISCA</span></li>
+              </ul>
+            </section>
+            <section aria-labelledby="journee-1">
+              <h3 id="journee-1">Journée 1</h3>
+              <ul>
+                <li><span>Yakro FC</span><span><span>1 - 0</span></span><span>ASEC Mimosas</span></li>
+                <li><span>Stella Club</span><span><span>2 - 1</span><span>Terminé</span></span><span>SOL FC</span></li>
+              </ul>
+            </section>
+          </section>
+        </body></html>
+        """
+        client = _mock_client(
+            {
+                "https://10namic.ci/competitions/ligue-1": HttpResponse(
+                    url="https://10namic.ci/competitions/ligue-1",
+                    status=200,
+                    body=html,
+                )
+            }
+        )
+        bundle = TennamicCollector(http_client=client).collect("2026-2027")
+        report = reconcile_bundles([bundle], auto_validate_uncontested=False)
+
+        # Must extract strictly 7 unique matches (outer wrapper section must NOT duplicate J9/J1 as J10)
+        self.assertEqual(len(report.bundles[0].matches), 7)
+        self.assertEqual(report.duplicates_collapsed, 0)
+
+        by_key = {m.dedupe_key: m for m in report.bundles[0].matches}
+        # Pure kickoff-time fixtures without status badge -> scheduled
+        self.assertEqual(by_key["match:2026-2027:j10:sol-fc-vs-asec-mimosas"].status, "scheduled")
+        self.assertEqual(by_key["match:2026-2027:j10:yamoussoukro-fc-vs-us-tchologo"].status, "scheduled")
+        self.assertEqual(by_key["match:2026-2027:j10:sol-fc-vs-asec-mimosas"].validation_status, ValidationStatus.PENDING)
+        # Explicit French status labels preserved distinctly
+        self.assertEqual(by_key["match:2026-2027:j9:us-tchologo-vs-zoman-fc"].status, "postponed")
+        self.assertEqual(by_key["match:2026-2027:j9:fca-vs-soa"].status, "interrupted")
+        self.assertEqual(by_key["match:2026-2027:j9:rca-vs-isca"].status, "suspended")
+        # Score without status label MUST remain unknown & rejected (never auto-converted to finished)
+        amb = by_key["match:2026-2027:j1:yamoussoukro-fc-vs-asec-mimosas"]
+        self.assertEqual(amb.status, "unknown")
+        self.assertEqual(amb.validation_status, ValidationStatus.REJECTED)
+        self.assertEqual(by_key["match:2026-2027:j1:stella-club-vs-sol-fc"].status, "finished")
+
+    def test_phase311_afad_staff_filter_per_card_season_and_sp_table_headers(self) -> None:
+        equipe_html = """<!DOCTYPE html>
+        <html><head><title>Notre Equipe – AFAD Plateau</title></head><body>
+          <div class="sc_blogger_item sp_season-2026-2027">
+            <span class="player-number">21</span>
+            <h6 class="entry-title"><a href="https://afad.ci/joueur/minoungou/">Minoungou Benedict</a></h6>
+            <span class="item-role">Forward</span>
+          </div>
+          <div class="sc_blogger_item sp_season-2024-2025">
+            <span class="player-number">12</span>
+            <h6 class="entry-title"><a href="https://afad.ci/joueur/agbo/">Agbo-Panzo Steve</a></h6>
+            <span class="item-role">Forward</span>
+          </div>
+          <div class="sc_blogger_item">
+            <h6 class="entry-title"><a>Koffi Firmin Kouakou</a></h6>
+            <span class="item-role">ENTRAINEUR PRINCIPAL</span>
+          </div>
+          <div class="sc_blogger_item">
+            <h6 class="entry-title"><a>Koffi Kra Blaise</a></h6>
+            <span class="item-role">MEDECIN</span>
+          </div>
+        </body></html>
+        """
+        club_table_html = """<!DOCTYPE html>
+        <html><head><title>AFAD PLATEAU 2026-2027</title></head><body>
+          <table class="sp-player-list">
+            <thead><tr><th>#</th><th>Joueur</th><th>Club</th><th>Position</th><th>Buts</th></tr></thead>
+            <tbody>
+              <tr><td>5</td><td><a href="https://afad.ci/joueur/koicou/">Koicou Jean-Marc</a></td><td>AFAD PLATEAU</td><td>Défenseur</td><td>0</td></tr>
+            </tbody>
+          </table>
+        </body></html>
+        """
+        client = _mock_client(
+            {
+                "https://afad.ci/": HttpResponse(url="https://afad.ci/", status=200, body="<html><title>2026-2027</title></html>"),
+                "https://afad.ci/equipe/": HttpResponse(url="https://afad.ci/equipe/", status=200, body=equipe_html),
+                "https://afad.ci/club/afad-plateau/": HttpResponse(
+                    url="https://afad.ci/club/afad-plateau/", status=200, body=club_table_html
+                ),
+            }
+        )
+        bundle = AfadCollector(
+            http_client=client,
+            squad_urls=["https://afad.ci/equipe/", "https://afad.ci/club/afad-plateau/"],
+        ).collect("2026-2027")
+
+        # 2 staff cards excluded; 2 card players + 1 table player kept
+        names = {p.full_name for p in bundle.players}
+        self.assertEqual(names, {"Minoungou Benedict", "Agbo-Panzo Steve", "Koicou Jean-Marc"})
+        self.assertFalse(any(e.error_type == "SeasonUnverified" for e in bundle.errors))
+
+        by_name = {p.full_name: p for p in bundle.players}
+        self.assertTrue(by_name["Minoungou Benedict"].season_verified)
+        self.assertEqual(by_name["Minoungou Benedict"].validation_status, ValidationStatus.PENDING)
+
+        # Past-season-only card quarantined cleanly
+        self.assertFalse(by_name["Agbo-Panzo Steve"].season_verified)
+        self.assertEqual(by_name["Agbo-Panzo Steve"].detected_season, "2024-2025")
+        self.assertEqual(by_name["Agbo-Panzo Steve"].validation_status, ValidationStatus.REJECTED)
+
+        # sp-player-list mapped Position ('Défenseur' -> DEF), NOT Club ('AFAD PLATEAU')
+        self.assertEqual(by_name["Koicou Jean-Marc"].position_code, "DEF")
+        self.assertEqual(by_name["Koicou Jean-Marc"].shirt_number, 5)
+
+    def test_phase311_cross_check_standing_vs_matches_and_richer_dedupe(self) -> None:
+        # 10NAMIC standing claims GF=12 across 2 played matches while its own 2 matches sum to GF=10
+        b1 = CollectionBundle(source="10namic", season="2026-2027")
+        b1.standings.append(
+            StandingRecord(
+                source="10namic",
+                url="https://10namic.ci/",
+                season="2026-2027",
+                club_slug="isca",
+                club_name="ISCA",
+                dedupe_key=make_standing_dedupe_key("2026-2027", "isca"),
+                payload_hash="s10n",
+                rank=2,
+                played=2,
+                won=2,
+                drawn=0,
+                lost=0,
+                goals_for=12,
+                goals_against=2,
+                goal_diff=10,
+                points=6,
+                season_verified=True,
+                detected_season="2026-2027",
+            )
+        )
+        # Duplicate club entry inside same bundle: second is richer & season_verified=True
+        from onze_scraper.contracts import ClubRecord
+        b1.clubs.extend(
+            [
+                ClubRecord(
+                    source="10namic",
+                    url="https://10namic.ci/",
+                    season="2026-2027",
+                    canonical_slug="isca",
+                    name="ISCA",
+                    dedupe_key="club:2026-2027:isca",
+                    payload_hash="c1",
+                    season_verified=False,
+                ),
+                ClubRecord(
+                    source="10namic",
+                    url="https://10namic.ci/",
+                    season="2026-2027",
+                    canonical_slug="isca",
+                    name="ISCA",
+                    city="Abidjan",
+                    dedupe_key="club:2026-2027:isca",
+                    payload_hash="c2",
+                    season_verified=True,
+                    detected_season="2026-2027",
+                ),
+            ]
+        )
+        b1.matches.extend(
+            [
+                MatchRecord(
+                    source="10namic",
+                    url="https://10namic.ci/",
+                    season="2026-2027",
+                    matchday=1,
+                    home_club_slug="isca",
+                    home_club_name="ISCA",
+                    away_club_slug="soa",
+                    away_club_name="SOA",
+                    status="finished",
+                    home_score=5,
+                    away_score=1,
+                    dedupe_key=make_match_dedupe_key("2026-2027", 1, "isca", "soa"),
+                    payload_hash="m1",
+                    season_verified=True,
+                ),
+                MatchRecord(
+                    source="10namic",
+                    url="https://10namic.ci/",
+                    season="2026-2027",
+                    matchday=2,
+                    home_club_slug="rca",
+                    home_club_name="RCA",
+                    away_club_slug="isca",
+                    away_club_name="ISCA",
+                    status="finished",
+                    home_score=1,
+                    away_score=5,
+                    dedupe_key=make_match_dedupe_key("2026-2027", 2, "rca", "isca"),
+                    payload_hash="m2",
+                    season_verified=True,
+                ),
+            ]
+        )
+
+        report = reconcile_bundles([b1], auto_validate_uncontested=False)
+        diag_errors = [e for e in report.bundles[0].errors if e.error_type == "StandingMatchArithmeticDiagnostic"]
+        self.assertEqual(len(diag_errors), 1)
+        self.assertIn("goals_for: standing=12 vs matches_sum=10", diag_errors[0].error_message)
+        # Raw standing value MUST remain untouched (never auto-corrected)
+        self.assertEqual(report.bundles[0].standings[0].goals_for, 12)
+        # Richer / verified club entry wins during bundle deduplication
+        self.assertEqual(report.duplicates_collapsed, 1)
+        self.assertTrue(report.bundles[0].clubs[0].season_verified)
+        self.assertEqual(report.bundles[0].clubs[0].city, "Abidjan")
+
+    def test_phase312_orphan_supersession_and_governance_versioning(self) -> None:
+        from onze_scraper.canonical import make_player_dedupe_key
+        from onze_scraper.contracts import ErrorLogRecord, PlayerRecord
+
+        state = _MockPostgRESTState()
+        server, base_url = _start_mock_postgrest(state, service_key="svc-secret")
+        try:
+            storage = SupabasePostgRESTStorage(supabase_url=base_url, service_role_key="svc-secret")
+
+            # Run 1: 2 matches (one valid, one bogus orphan) + 2 players (one kept, one staff orphan)
+            b1_ten = CollectionBundle(source="10namic", season="2026-2027")
+            b1_ten.snapshots.append(
+                RawSnapshot(source="10namic", url="https://10namic.ci/", season="2026-2027", content_hash="h-ten-1", raw_html="<html/>")
+            )
+            b1_ten.matches.extend(
+                [
+                    MatchRecord(
+                        source="10namic",
+                        url="https://10namic.ci/",
+                        season="2026-2027",
+                        matchday=1,
+                        home_club_slug="soa",
+                        home_club_name="SOA",
+                        away_club_slug="isca",
+                        away_club_name="ISCA",
+                        status="finished",
+                        home_score=1,
+                        away_score=0,
+                        dedupe_key=make_match_dedupe_key("2026-2027", 1, "soa", "isca"),
+                        payload_hash="m-soa-isca",
+                        season_verified=True,
+                        detected_season="2026-2027",
+                    ),
+                    MatchRecord(
+                        source="10namic",
+                        url="https://10namic.ci/",
+                        season="2026-2027",
+                        matchday=10,
+                        home_club_slug="soa",
+                        home_club_name="SOA",
+                        away_club_slug="isca",
+                        away_club_name="ISCA",
+                        status="finished",
+                        home_score=1,
+                        away_score=0,
+                        dedupe_key=make_match_dedupe_key("2026-2027", 10, "soa", "isca"),
+                        payload_hash="m-bogus-j10",
+                        season_verified=True,
+                        detected_season="2026-2027",
+                    ),
+                ]
+            )
+            b1_afad = CollectionBundle(source="afad", season="2026-2027")
+            b1_afad.snapshots.append(
+                RawSnapshot(source="afad", url="https://afad.ci/equipe/", season="2026-2027", content_hash="h-afad-1", raw_html="<html/>")
+            )
+            b1_afad.players.extend(
+                [
+                    PlayerRecord(
+                        source="afad",
+                        url="https://afad.ci/equipe/",
+                        season="2026-2027",
+                        club_slug="afad-plateau",
+                        club_name="AFAD Plateau",
+                        full_name="Old Season Player",
+                        dedupe_key=make_player_dedupe_key("2026-2027", "afad-plateau", "Old Season Player"),
+                        payload_hash="p-old-season-raw-hash",
+                        club_ownership_verified=True,
+                        ownership_note="Verified AFAD squad page",
+                        validation_status=ValidationStatus.PENDING,
+                        season_verified=False,
+                        detected_season=None,
+                    ),
+                    PlayerRecord(
+                        source="afad",
+                        url="https://afad.ci/equipe/",
+                        season="2026-2027",
+                        club_slug="afad-plateau",
+                        club_name="AFAD Plateau",
+                        full_name="Coach Staff",
+                        dedupe_key=make_player_dedupe_key("2026-2027", "afad-plateau", "Coach Staff"),
+                        payload_hash="p-staff",
+                        club_ownership_verified=True,
+                        ownership_note="Verified AFAD squad page",
+                        validation_status=ValidationStatus.PENDING,
+                    ),
+                ]
+            )
+            rep1 = reconcile_bundles([b1_ten, b1_afad], auto_validate_uncontested=False)
+            res1 = storage.persist_report(rep1, "2026-2027")
+            self.assertEqual(res1.staging_records_saved, 4)
+
+            # Run 2: bogus j10 match & staff card omitted; Old Season Player quarantined with SAME raw payload_hash
+            b2_ten = CollectionBundle(source="10namic", season="2026-2027")
+            b2_ten.snapshots.append(
+                RawSnapshot(source="10namic", url="https://10namic.ci/", season="2026-2027", content_hash="h-ten-2", raw_html="<html/>")
+            )
+            b2_ten.matches.append(
+                MatchRecord(
+                    source="10namic",
+                    url="https://10namic.ci/",
+                    season="2026-2027",
+                    matchday=1,
+                    home_club_slug="soa",
+                    home_club_name="SOA",
+                    away_club_slug="isca",
+                    away_club_name="ISCA",
+                    status="finished",
+                    home_score=1,
+                    away_score=0,
+                    dedupe_key=make_match_dedupe_key("2026-2027", 1, "soa", "isca"),
+                    payload_hash="m-soa-isca",
+                    season_verified=True,
+                    detected_season="2026-2027",
+                )
+            )
+            b2_afad = CollectionBundle(source="afad", season="2026-2027")
+            b2_afad.snapshots.append(
+                RawSnapshot(source="afad", url="https://afad.ci/equipe/", season="2026-2027", content_hash="h-afad-2", raw_html="<html/>")
+            )
+            b2_afad.players.append(
+                PlayerRecord(
+                    source="afad",
+                    url="https://afad.ci/equipe/",
+                    season="2026-2027",
+                    club_slug="afad-plateau",
+                    club_name="AFAD Plateau",
+                    full_name="Old Season Player",
+                    dedupe_key=make_player_dedupe_key("2026-2027", "afad-plateau", "Old Season Player"),
+                    payload_hash="p-old-season-raw-hash",
+                    club_ownership_verified=True,
+                    ownership_note="Verified AFAD squad page",
+                    validation_status=ValidationStatus.REJECTED,
+                    season_verified=False,
+                    detected_season="2024-2025",
+                    quarantine_reason="Player card tagged only for season(s) ['2024-2025'], not requested '2026-2027'",
+                )
+            )
+            rep2 = reconcile_bundles([b2_ten, b2_afad], auto_validate_uncontested=False)
+            res2 = storage.persist_report(rep2, "2026-2027")
+
+            self.assertEqual(res2.staging_records_unchanged_skipped, 1)  # SOA vs ISCA J1
+            self.assertEqual(res2.staging_records_versioned, 1)  # Old Season Player governance change
+            self.assertEqual(res2.staging_records_superseded_orphans, 2)  # bogus J10 match + staff card
+
+            active_matches = [r for r in state.tables["ingest_staging_matches"] if r["is_current"]]
+            self.assertEqual(len(active_matches), 1)
+            self.assertEqual(len(state.tables["ingest_staging_matches"]), 2)  # Run 1 row preserved with is_current=false
+            bogus_row = next(r for r in state.tables["ingest_staging_matches"] if r["matchday"] == 10)
+            self.assertFalse(bogus_row["is_current"])
+            self.assertIsNotNone(bogus_row["superseded_at"])
+
+            active_players = [r for r in state.tables["ingest_staging_players"] if r["is_current"]]
+            self.assertEqual(len(active_players), 1)
+            self.assertEqual(active_players[0]["validation_status"], "rejected")
+            self.assertEqual(active_players[0]["detected_season"], "2024-2025")
+            self.assertIsNotNone(active_players[0]["previous_version_id"])
+
+            # Run 3: identical sweep must skip both cleanly with zero new versions or orphan actions
+            rep3 = reconcile_bundles([b2_ten, b2_afad], auto_validate_uncontested=False)
+            res3 = storage.persist_report(rep3, "2026-2027")
+            self.assertEqual(res3.staging_records_unchanged_skipped, 2)
+            self.assertEqual(res3.staging_records_versioned, 0)
+            self.assertEqual(res3.staging_records_saved, 0)
+            self.assertEqual(res3.staging_records_superseded_orphans, 0)
+
+            # Run 4: fetch error blocks orphan supersession even if a bundle omits keys
+            b4_ten = CollectionBundle(source="10namic", season="2026-2027")
+            b4_ten.errors.append(
+                ErrorLogRecord(source="10namic", url="https://10namic.ci/", stage="fetch", error_type="HTTP503", error_message="Down")
+            )
+            rep4 = reconcile_bundles([b4_ten], auto_validate_uncontested=False)
+            res4 = storage.persist_report(rep4, "2026-2027")
+            self.assertEqual(res4.staging_records_superseded_orphans, 0)
+            self.assertEqual(len([r for r in state.tables["ingest_staging_matches"] if r["is_current"]]), 1)
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":

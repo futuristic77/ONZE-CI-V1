@@ -3,9 +3,12 @@ import { spawn } from 'node:child_process'
 import test from 'node:test'
 
 import {
+  assertBridgeStagingIsolation,
   buildPythonChildEnv,
+  inspectStagingEnvBridge,
   redactSecrets,
   runReadOnlyStagingCheck,
+  runStagingPipelineFromServer,
 } from '../../src/lib/server/python-scraper-bridge.ts'
 
 test('buildPythonChildEnv forwards STAGING_* keys and strips unrelated host secrets', () => {
@@ -221,4 +224,71 @@ test('staging-pg enforces strict TLS with SHA-256 pinned Supabase Root 2021 CA a
     'postgresql://u:p@h:5432/db?connect_timeout=10',
   )
 })
+
+test('inspectStagingEnvBridge transmits all 4 STAGING variables from Node to Python and blocks mismatches/writes without confirmation', () => {
+  const validEnv = {
+    PATH: process.env.PATH,
+    SUPABASE_URL: 'https://prodprojref12345.supabase.co',
+    SUPABASE_SERVICE_ROLE_KEY: 'prod-svc-secret',
+    NEXT_PUBLIC_SUPABASE_URL: 'https://prodprojref12345.supabase.co',
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'prod-pub-secret',
+    STAGING_PG_DSN:
+      'postgresql://postgres.stagingref99999:stg-pw-secret@aws-0-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=require',
+    STAGING_SUPABASE_URL: 'https://stagingref99999.supabase.co',
+    STAGING_SUPABASE_SERVICE_ROLE_KEY: 'stg-svc-secret',
+    STAGING_SUPABASE_PUBLISHABLE_KEY: 'stg-pub-secret',
+  }
+
+  const report = inspectStagingEnvBridge(validEnv)
+  assert.equal(report.ok, true)
+  assert.equal(report.node.STAGING_PG_DSN, true)
+  assert.equal(report.node.STAGING_SUPABASE_URL, true)
+  assert.equal(report.node.STAGING_SUPABASE_SERVICE_ROLE_KEY, true)
+  assert.equal(report.node.STAGING_SUPABASE_PUBLISHABLE_KEY, true)
+  assert.equal(report.python.received_all_4, true)
+  assert.equal(report.python.pg_ok, true)
+  assert.equal(report.python.rest_ok, true)
+  assert.equal(report.staging_ref, 'stagingref99999')
+  assert.equal(report.prod_ref, 'prodprojref12345')
+  assert.equal(report.staging_distinct_from_production, true)
+  assert.deepEqual(report.isolation_errors, [])
+
+  const serialized = JSON.stringify(report)
+  assert.ok(!serialized.includes('stg-pw-secret'))
+  assert.ok(!serialized.includes('stg-svc-secret'))
+  assert.ok(!serialized.includes('prod-svc-secret'))
+
+  // Mismatched pooler user ref vs STAGING_SUPABASE_URL ref -> refused by both Node & Python
+  const mismatch = inspectStagingEnvBridge({
+    ...validEnv,
+    STAGING_PG_DSN:
+      'postgresql://postgres.otherref11111:stg-pw-secret@aws-0-eu-west-1.pooler.supabase.com:5432/postgres',
+  })
+  assert.equal(mismatch.ok, false)
+  assert.equal(mismatch.staging_distinct_from_production, false)
+  assert.ok(mismatch.isolation_errors.some((e) => e.includes('does not match STAGING project ref')))
+
+  // Production fallback refusal in runStagingPipelineFromServer
+  const unconfirmedWrite = runStagingPipelineFromServer(
+    { mode: 'write', season: '2025-2026', confirmIsolatedStaging: false },
+    validEnv,
+  )
+  assert.equal(unconfirmedWrite.ok, false)
+  assert.match(unconfirmedWrite.error ?? '', /confirmIsolatedStaging/)
+
+  const prodCollisionWrite = runStagingPipelineFromServer(
+    { mode: 'write', season: '2025-2026', confirmIsolatedStaging: true },
+    {
+      ...validEnv,
+      STAGING_SUPABASE_URL: validEnv.SUPABASE_URL,
+      STAGING_SUPABASE_SERVICE_ROLE_KEY: validEnv.SUPABASE_SERVICE_ROLE_KEY,
+    },
+  )
+  assert.equal(prodCollisionWrite.ok, false)
+  assert.match(prodCollisionWrite.error ?? '', /isolation failed/i)
+
+  const directIso = assertBridgeStagingIsolation(validEnv)
+  assert.equal(directIso.ok, true)
+})
+
 

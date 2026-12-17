@@ -10,14 +10,16 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from onze_scraper.canonical import compute_sha256
 from onze_scraper.collectors.afad import AfadCollector
 from onze_scraper.collectors.api_football import ApiFootballControlCollector
+from onze_scraper.collectors.asec import AsecCollector
 from onze_scraper.collectors.club_sites import ClubSiteConfig, ClubSitesCollector
 from onze_scraper.collectors.tennamic import TennamicCollector
 from onze_scraper.contracts import ConcurrentPipelineRunError, SportsDataProvider, utc_now_iso
+from onze_scraper.editorial_decisions import APPROVED_EDITORIAL_DECISIONS, EditorialDecision
 from onze_scraper.env_loader import load_server_env
 from onze_scraper.http_client import PoliteHttpClient
 from onze_scraper.reconciliation import ReconciliationReport, reconcile_bundles
@@ -104,11 +106,13 @@ class Ligue1IngestionPipeline:
         *,
         enable_run_lock: bool = True,
         lock_dir: str | Path | None = None,
+        editorial_decisions: Sequence[EditorialDecision] | None = APPROVED_EDITORIAL_DECISIONS,
     ) -> None:
         self.providers = providers
         self.storage = storage
         self.enable_run_lock = enable_run_lock
         self.lock_dir = lock_dir
+        self.editorial_decisions = editorial_decisions
 
     def _resolve_lock_scope(self, season: str) -> str:
         if hasattr(self.storage, "lock_scope"):
@@ -118,14 +122,22 @@ class Ligue1IngestionPipeline:
     def run(self, season: str) -> tuple[ReconciliationReport, PersistResult]:
         if not self.enable_run_lock:
             bundles = [provider.collect(season) for provider in self.providers]
-            report = reconcile_bundles(bundles, auto_validate_uncontested=False)
+            report = reconcile_bundles(
+                bundles,
+                auto_validate_uncontested=False,
+                editorial_decisions=self.editorial_decisions,
+            )
             persist_result = self.storage.persist_report(report, season)
             return report, persist_result
 
         scope = self._resolve_lock_scope(season)
         with PipelineRunLock(scope, season=season, lock_dir=self.lock_dir):
             bundles = [provider.collect(season) for provider in self.providers]
-            report = reconcile_bundles(bundles, auto_validate_uncontested=False)
+            report = reconcile_bundles(
+                bundles,
+                auto_validate_uncontested=False,
+                editorial_decisions=self.editorial_decisions,
+            )
             persist_result = self.storage.persist_report(report, season)
             return report, persist_result
 
@@ -133,14 +145,24 @@ class Ligue1IngestionPipeline:
 def build_default_providers(
     *,
     include_api_football: bool = False,
+    include_asec: bool = False,
+    include_extended_afad: bool = False,
+    afad_club_match_urls: list[str] | None = None,
     club_configs: list[ClubSiteConfig] | None = None,
     http_client: PoliteHttpClient | None = None,
 ) -> list[SportsDataProvider]:
     client = http_client or PoliteHttpClient()
+    afad_collector = AfadCollector(
+        http_client=client,
+        standings_url="https://afad.ci/classement/classement-ligue1/" if include_extended_afad else None,
+        club_match_urls=afad_club_match_urls,
+    )
     providers: list[SportsDataProvider] = [
         TennamicCollector(http_client=client),
-        AfadCollector(http_client=client),
+        afad_collector,
     ]
+    if include_asec:
+        providers.append(AsecCollector(http_client=client))
     if club_configs:
         providers.append(ClubSitesCollector(club_configs=club_configs, http_client=client))
     if include_api_football:
@@ -261,6 +283,7 @@ def main(argv: list[str] | None = None) -> int:
         "staging_records_saved": persist.staging_records_saved,
         "staging_records_unchanged_skipped": persist.staging_records_unchanged_skipped,
         "staging_records_versioned": persist.staging_records_versioned,
+        "staging_records_superseded_orphans": persist.staging_records_superseded_orphans,
         "duplicates_collapsed": report.duplicates_collapsed,
         "discrepancies_detected": len(report.discrepancies),
         "discrepancies_saved": persist.discrepancies_saved,
@@ -271,6 +294,15 @@ def main(argv: list[str] | None = None) -> int:
         "pending_review_records": report.pending_review_count,
         "errors_logged": sum(len(b.errors) for b in report.bundles),
         "storage_errors": len(persist.storage_errors),
+        "storage_error_summaries": [
+            {
+                "source": err.source,
+                "stage": err.stage,
+                "error_type": err.error_type,
+                "error_message": (err.error_message or "")[:200],
+            }
+            for err in persist.storage_errors
+        ],
     }
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     if persist.storage_errors or not persist.run_status_confirmed:

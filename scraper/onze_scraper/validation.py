@@ -424,3 +424,90 @@ def validate_match_records(
                     },
                 )
             )
+
+
+def cross_check_standings_vs_matches(
+    standings: list[StandingRecord],
+    matches: list[MatchRecord],
+    errors_out: list[ErrorLogRecord],
+) -> list[dict[str, object]]:
+    """
+    Non-mutating diagnostic comparing each club's standing against the full set of
+    finished matches from the SAME source when `len(finished_matches) == standing.played`.
+    Never alters standing values and never picks a side automatically.
+    """
+    diagnostics: list[dict[str, object]] = []
+    finished_by_source_club: dict[tuple[str, str, str], list[MatchRecord]] = defaultdict(list)
+    for m in matches:
+        if m.status != "finished" or m.home_score is None or m.away_score is None:
+            continue
+        finished_by_source_club[(m.source, m.season, m.home_club_slug)].append(m)
+        finished_by_source_club[(m.source, m.season, m.away_club_slug)].append(m)
+
+    for st in standings:
+        if not st.played or st.played <= 0:
+            continue
+        club_matches = finished_by_source_club.get((st.source, st.season, st.club_slug), [])
+        if len(club_matches) != st.played:
+            continue
+
+        gf = ga = wins = draws = losses = 0
+        for m in club_matches:
+            hs = int(m.home_score or 0)
+            as_ = int(m.away_score or 0)
+            if m.home_club_slug == st.club_slug:
+                gf += hs
+                ga += as_
+                if hs > as_:
+                    wins += 1
+                elif hs == as_:
+                    draws += 1
+                else:
+                    losses += 1
+            else:
+                gf += as_
+                ga += hs
+                if as_ > hs:
+                    wins += 1
+                elif as_ == hs:
+                    draws += 1
+                else:
+                    losses += 1
+
+        pts = 3 * wins + draws + st.points_adjustment
+        mismatches: dict[str, tuple[int | None, int]] = {}
+        if st.goals_for is not None and st.goals_for != gf:
+            mismatches["goals_for"] = (st.goals_for, gf)
+        if st.goals_against is not None and st.goals_against != ga:
+            mismatches["goals_against"] = (st.goals_against, ga)
+        if st.points is not None and st.points != pts:
+            mismatches["points"] = (st.points, pts)
+
+        if mismatches:
+            detail = ", ".join(
+                f"{fld}: standing={vals[0]} vs matches_sum={vals[1]}"
+                for fld, vals in sorted(mismatches.items())
+            )
+            diag = {
+                "source": st.source,
+                "season": st.season,
+                "club_slug": st.club_slug,
+                "played": st.played,
+                "mismatches": mismatches,
+            }
+            diagnostics.append(diag)
+            errors_out.append(
+                ErrorLogRecord(
+                    source=st.source,
+                    url=st.url,
+                    stage="reconcile",
+                    error_type="StandingMatchArithmeticDiagnostic",
+                    error_message=(
+                        f"Internal source inconsistency in {st.source} for {st.club_slug} "
+                        f"across {st.played} finished matches: {detail}"
+                    ),
+                    context=diag,
+                )
+            )
+    return diagnostics
+
