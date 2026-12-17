@@ -1,9 +1,11 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, ArrowUpRight, Check, Database, MapPin, Palette, ShieldCheck, Sparkles, Users } from 'lucide-react'
 import { useState } from 'react'
-import { ClubCrestBadge, NoteRing } from '@/components/onze-visuals'
+import { ClubCrestBadge } from '@/components/onze-visuals'
 import { CARD_FAMILY_LABELS, OnzePlayerCard } from '@/components/player-card'
+import { PlayersHubView } from '@/components/views/players-hub-view'
 import { CLUBS, FIXTURES, PLAYERS, getClubBySlug, getPlayerThumbnailUrl, isSupabaseConfigured, type PaletteMode } from '@/lib/onze-data'
+import { adaptDemoPlayer } from '@/lib/player-analytics'
 
 export function ClubsDirectoryView() {
   const [cityFilter, setCityFilter] = useState<'all' | 'abidjan' | 'regions'>('all')
@@ -73,110 +75,7 @@ export function ClubsDirectoryView() {
 }
 
 export function PlayersDirectoryView() {
-  const [posFilter, setPosFilter] = useState<'Tous' | 'Gardiens' | 'Défenseurs' | 'Milieux' | 'Attaquants'>('Tous')
-  const spotlight = PLAYERS[0]
-  const spotlightClub = getClubBySlug(spotlight.clubSlug)
-  const list = PLAYERS.filter((p) => (posFilter === 'Tous' ? true : p.positionGroup === posFilter))
-
-  return (
-    <div className="page-shell" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <section className="player-hero-desktop">
-        <div className="player-hero-portrait">
-          <img
-            src={spotlight.portraitUrl ?? ''}
-            alt={spotlight.name}
-            width={531}
-            height={540}
-            loading="eager"
-            fetchPriority="high"
-            decoding="async"
-            referrerPolicy="no-referrer"
-          />
-        </div>
-        <div className="player-hero-bio">
-          <span className="section-kicker">JOUEUR À SUIVRE · {spotlightClub.name.toUpperCase()}</span>
-          <h1>{spotlight.name}</h1>
-          <p className="player-hero-role">
-            {spotlight.positionLabel} · N°{spotlight.shirtNumber} · {spotlight.international}
-          </p>
-          <div style={{ marginBottom: 18 }}>
-            <Link to="/joueurs/$playerSlug" params={{ playerSlug: spotlight.slug }} className="btn-green">
-              <span>Voir son profil complet</span>
-              <ArrowRight size={15} />
-            </Link>
-          </div>
-        </div>
-        <NoteRing score={spotlight.rating} />
-      </section>
-
-      <section className="section-card">
-        <div className="section-header-row" style={{ flexWrap: 'wrap' }}>
-          <div>
-            <span className="section-kicker">LIGUE 1 LONACI · SAISON 2026/27</span>
-            <h2 className="section-title">LES TALENTS DU CHAMPIONNAT</h2>
-          </div>
-
-          <div className="segmented-tabs player-position-filter" role="group" aria-label="Filtrer les joueurs par poste">
-            {(['Tous', 'Gardiens', 'Défenseurs', 'Milieux', 'Attaquants'] as const).map((pos) => (
-              <button
-                key={pos}
-                type="button"
-                className={`segmented-tab${posFilter === pos ? ' is-active' : ''}`}
-                aria-pressed={posFilter === pos}
-                onClick={() => setPosFilter(pos)}
-              >
-                {pos}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
-          {list.map((player) => {
-            const pClub = getClubBySlug(player.clubSlug)
-            const thumbnailUrl = getPlayerThumbnailUrl(player.portraitUrl)
-            return (
-              <Link
-                key={player.id}
-                to="/joueurs/$playerSlug"
-                params={{ playerSlug: player.slug }}
-                className="editorial-mini-card"
-                style={{ gridTemplateColumns: '50px minmax(0, 1fr) auto', padding: '10px 12px' }}
-              >
-                <div className="squad-mini-avatar" style={{ margin: 0, width: 48, height: 48 }}>
-                  {thumbnailUrl ? (
-                    <img
-                      src={thumbnailUrl}
-                      alt={player.name}
-                      width={120}
-                      height={122}
-                      loading="lazy"
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <span>
-                      {player.firstName[0]}
-                      {player.lastName[0]}
-                    </span>
-                  )}
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <h4>{player.name}</h4>
-                  <p>
-                    {player.positionCode} · {pClub.shortName}
-                  </p>
-                </div>
-                <span className="rating-pill-green tabular-nums" style={{ height: 26, minWidth: 30, fontSize: 12 }}>
-                  {player.rating}
-                </span>
-              </Link>
-            )
-          })}
-        </div>
-      </section>
-    </div>
-  )
+  return <PlayersHubView />
 }
 
 export function CardsShowcaseView() {
@@ -257,6 +156,7 @@ export function CardsShowcaseView() {
                 club={club}
                 shirtNumber={player.shirtNumber}
                 stats={player.radar}
+                attributeItems={adaptDemoPlayer(player).evaluation.attributes}
                 paletteMode={paletteMode}
               />
               <span className="text-[10px] font-semibold tracking-wider uppercase text-[#5C645E] text-center truncate max-w-full">

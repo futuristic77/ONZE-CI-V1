@@ -30,6 +30,7 @@ yarn-error.log*
 __pycache__/
 *.py[cod]
 scraper/.staging-dry-run/
+.onze-local-data/
 !.env.scraper.example
 !.env.staging.example
 

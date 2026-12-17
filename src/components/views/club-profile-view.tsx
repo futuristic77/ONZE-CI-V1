@@ -10,6 +10,7 @@ import {
 import { OnzePlayerCard } from '@/components/player-card'
 import { ClubSquadList } from '@/components/club-squad-list'
 import { CLUBS, FIXTURES, NEWS_ITEMS, PLAYERS, getClubBySlug, getPlayerThumbnailUrl } from '@/lib/onze-data'
+import { adaptDemoPlayer } from '@/lib/player-analytics'
 
 type ClubTab = 'overview' | 'squad' | 'stats' | 'matches' | 'history' | 'cards'
 
@@ -216,6 +217,7 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
                     club={club}
                     shirtNumber={featuredPlayer.shirtNumber}
                     stats={featuredPlayer.radar}
+                    attributeItems={adaptDemoPlayer(featuredPlayer).evaluation.attributes}
                     paletteMode="club"
                   />
                 </Link>

@@ -4,13 +4,14 @@ import { ClubCrestBadge, IvorianFlag } from '@/components/onze-visuals'
 
 export interface OnzePlayerCardProps {
   family: CardFamily
-  rating: number
+  rating: number | null
   position: string
   playerName: string
   imageUrl: string
   club: Pick<ClubProfile, 'name' | 'shortName' | 'primaryColor' | 'secondaryColor' | 'kitPrimary' | 'kitSecondary'>
   shirtNumber?: number
   stats?: { vit: number; tir: number; pas: number; dri: number; def: number; phy: number }
+  attributeItems?: Array<{ code: string; value: number | null }>
   paletteMode?: PaletteMode
   hideStats?: boolean
   onClick?: () => void
@@ -112,6 +113,7 @@ function OnzePlayerCardView({
   club,
   shirtNumber,
   stats,
+  attributeItems,
   paletteMode = 'onze',
   hideStats = true,
   onClick,
@@ -215,7 +217,7 @@ function OnzePlayerCardView({
 
       {/* Layer 3: Rating, shirt number, flag & club mini-crest */}
       <div className="crystal-fc-meta">
-        <span className="crystal-fc-rating tabular-nums">{rating}</span>
+        <span className="crystal-fc-rating tabular-nums">{rating !== null ? rating : '—'}</span>
         {shirtNumber !== undefined && (
           <span className="crystal-fc-num tabular-nums">N°{shirtNumber}</span>
         )}
@@ -230,32 +232,24 @@ function OnzePlayerCardView({
         <div className="crystal-fc-position">{position}</div>
         <div className="crystal-fc-name">{playerName}</div>
         <div className="crystal-fc-club-sub">{club.name}</div>
-        {!hideStats && stats && (
+        {!hideStats && (attributeItems?.length === 6 || stats) && (
           <div className="crystal-fc-stats tabular-nums">
-            <span>
-              <small>VIT</small>
-              <b>{stats.vit}</b>
-            </span>
-            <span>
-              <small>TIR</small>
-              <b>{stats.tir}</b>
-            </span>
-            <span>
-              <small>PAS</small>
-              <b>{stats.pas}</b>
-            </span>
-            <span>
-              <small>DRI</small>
-              <b>{stats.dri}</b>
-            </span>
-            <span>
-              <small>DÉF</small>
-              <b>{stats.def}</b>
-            </span>
-            <span>
-              <small>PHY</small>
-              <b>{stats.phy}</b>
-            </span>
+            {(attributeItems && attributeItems.length === 6
+              ? attributeItems
+              : [
+                  { code: 'VIT', value: stats!.vit },
+                  { code: 'TIR', value: stats!.tir },
+                  { code: 'PAS', value: stats!.pas },
+                  { code: 'DRI', value: stats!.dri },
+                  { code: 'DÉF', value: stats!.def },
+                  { code: 'PHY', value: stats!.phy },
+                ]
+            ).map((item) => (
+              <span key={item.code}>
+                <small>{item.code}</small>
+                <b>{item.value !== null ? item.value : '—'}</b>
+              </span>
+            ))}
           </div>
         )}
       </div>

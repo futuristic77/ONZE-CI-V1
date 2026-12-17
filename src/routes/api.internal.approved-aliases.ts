@@ -17,7 +17,7 @@ export async function handleApprovedAliasesGet(
     })
   }
 
-  const payload = getApprovedAliasesPayload(sourceEnv)
+  const payload = await getApprovedAliasesPayload(sourceEnv)
   return new Response(JSON.stringify(payload), {
     status: 200,
     headers: {

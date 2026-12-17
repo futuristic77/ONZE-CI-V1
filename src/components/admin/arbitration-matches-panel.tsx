@@ -1,5 +1,15 @@
-import { Check, ExternalLink, History, Lock, PauseCircle, Scale, ShieldAlert, XCircle } from 'lucide-react'
-import { useState } from 'react'
+import {
+  Ban,
+  Check,
+  ExternalLink,
+  History,
+  Lock,
+  PauseCircle,
+  Scale,
+  ShieldAlert,
+  XCircle,
+} from 'lucide-react'
+import { useEffect, useState } from 'react'
 import type { AdminMatchItem, MatchArbitrationAction } from '@/lib/admin-types'
 
 interface ArbitrationMatchesPanelProps {
@@ -9,6 +19,7 @@ interface ArbitrationMatchesPanelProps {
   onSelectMatch: (id: string) => void
   onOpenArbitration: (id: string) => void
   busy: boolean
+  isReadOnly?: boolean
   onAction: (payload: Record<string, unknown>) => Promise<boolean>
 }
 
@@ -19,6 +30,7 @@ export function ArbitrationMatchesPanel({
   onSelectMatch,
   onOpenArbitration,
   busy,
+  isReadOnly = false,
   onAction,
 }: ArbitrationMatchesPanelProps) {
   const [filter, setFilter] = useState<'all' | 'attention' | 'validated'>('all')
@@ -39,17 +51,32 @@ export function ArbitrationMatchesPanel({
     matches.find((m) => m.hasDiscrepancy || m.validationStatus !== 'validated') ??
     matches[0]
 
+  useEffect(() => {
+    if (!activeMatch) return
+    setSelectedSource(activeMatch.sources[0]?.source ?? '10namic')
+    setHomeScore(activeMatch.homeScore !== null ? String(activeMatch.homeScore) : '')
+    setAwayScore(activeMatch.awayScore !== null ? String(activeMatch.awayScore) : '')
+    // Never silently convert `unknown` to `finished`
+    setMatchStatus(activeMatch.status)
+  }, [activeMatch?.id])
+
+  const controlsDisabled = busy || Boolean(activeMatch?.phase317Protected) || isReadOnly
+
   async function submitArbitration(arbitrationAction: MatchArbitrationAction) {
     if (!activeMatch) return
+    const parsedHome = homeScore.trim() === '' ? null : Number(homeScore)
+    const parsedAway = awayScore.trim() === '' ? null : Number(awayScore)
+    const expectedVersion = activeMatch.versionHistory[activeMatch.versionHistory.length - 1]?.version ?? 0
     const ok = await onAction({
       action: 'arbitrate_match',
       matchId: activeMatch.id,
       arbitrationAction,
       selectedSource,
-      homeScore: Number(homeScore),
-      awayScore: Number(awayScore),
+      homeScore: parsedHome,
+      awayScore: parsedAway,
       matchStatus,
       justification: justification.trim(),
+      expectedVersion,
     })
     if (ok) {
       setJustification('')
@@ -129,6 +156,7 @@ export function ArbitrationMatchesPanel({
                       <div key={s.source} className="text-[11px] text-[#5C645E]">
                         <strong className="text-[#141715]">{s.source}</strong> :{' '}
                         {s.homeScore !== null && s.awayScore !== null ? `${s.homeScore}–${s.awayScore}` : '—'} ({s.status})
+                        {s.observationStatus === 'rejected' ? ' [rejetée]' : ''}
                       </div>
                     ))}
                   </td>
@@ -137,6 +165,8 @@ export function ArbitrationMatchesPanel({
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#003A1F]">
                         <Lock size={12} /> Invariant Phase 3.17
                       </span>
+                    ) : m.verificationRequested ? (
+                      <span className="text-[11px] font-semibold text-[#9A4A00]">Vérification demandée</span>
                     ) : m.hasDiscrepancy ? (
                       <span className="text-[11px] font-semibold text-[#F27D16]">Arbitrage requis</span>
                     ) : (
@@ -175,13 +205,7 @@ export function ArbitrationMatchesPanel({
               <button
                 key={m.id}
                 type="button"
-                onClick={() => {
-                  onSelectMatch(m.id)
-                  setSelectedSource(m.sources[0]?.source ?? '10namic')
-                  setHomeScore(String(m.homeScore ?? 0))
-                  setAwayScore(String(m.awayScore ?? 0))
-                  setMatchStatus(m.status === 'unknown' ? 'finished' : m.status)
-                }}
+                onClick={() => onSelectMatch(m.id)}
                 className={`text-left py-3 px-2.5 rounded-lg transition-colors ${
                   selected ? 'bg-[#0EA652]/10' : 'hover:bg-[#F5F7F6]'
                 }`}
@@ -258,6 +282,16 @@ export function ArbitrationMatchesPanel({
             </div>
           )}
 
+          {activeMatch.verificationRequested && (
+            <div className="p-3.5 rounded-lg border border-[#F27D16]/40 bg-[#F27D16]/10 flex items-start gap-2.5 text-xs text-[#6B3300]">
+              <PauseCircle size={16} className="shrink-0 mt-0.5 text-[#F27D16]" />
+              <div>
+                <strong>Vérification humaine demandée :</strong>{' '}
+                {activeMatch.verificationNote ?? 'Recoupement supplémentaire requis avant publication.'}
+              </div>
+            </div>
+          )}
+
           {activeMatch.discrepancySummary && (
             <div className="p-3.5 rounded-lg border border-[#F27D16]/40 bg-[#F27D16]/10 flex items-start gap-2.5 text-xs text-[#6B3300]">
               <ShieldAlert size={16} className="shrink-0 mt-0.5 text-[#F27D16]" />
@@ -276,10 +310,29 @@ export function ArbitrationMatchesPanel({
               {activeMatch.sources.map((src) => (
                 <div
                   key={src.source}
-                  className="p-3 rounded-lg border border-[rgba(20,23,21,0.1)] bg-[#F8FAF9] flex flex-col gap-1.5"
+                  className={`p-3 rounded-lg border flex flex-col gap-1.5 ${
+                    src.observationStatus === 'rejected'
+                      ? 'border-[#E53935]/35 bg-red-50/50'
+                      : src.observationStatus === 'accepted'
+                        ? 'border-[#0EA652]/35 bg-[#0EA652]/5'
+                        : 'border-[rgba(20,23,21,0.1)] bg-[#F8FAF9]'
+                  }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <strong className="text-sm uppercase text-[#141715]">{src.source}</strong>
+                    <div className="flex items-center gap-2">
+                      <strong className="text-sm uppercase text-[#141715]">{src.source}</strong>
+                      {src.observationStatus && src.observationStatus !== 'active' && (
+                        <span
+                          className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                            src.observationStatus === 'accepted'
+                              ? 'bg-[#0EA652]/15 text-[#003A1F]'
+                              : 'bg-[#E53935]/15 text-[#E53935]'
+                          }`}
+                        >
+                          {src.observationStatus === 'accepted' ? 'Retenue' : 'Rejetée'}
+                        </span>
+                      )}
+                    </div>
                     <span className="text-base font-bold tabular-nums text-[#141715]">
                       {src.homeScore !== null && src.awayScore !== null ? `${src.homeScore} – ${src.awayScore}` : '—'}
                     </span>
@@ -292,6 +345,9 @@ export function ArbitrationMatchesPanel({
                     Libellés bruts : {src.rawLabels.home} vs {src.rawLabels.away}
                   </div>
                   {src.venue && <div className="text-xs text-[#5C645E]">Stade source : {src.venue}</div>}
+                  {src.rejectionReason && (
+                    <div className="text-xs text-[#E53935]">Motif rejet : {src.rejectionReason}</div>
+                  )}
                   <a
                     href={src.url}
                     target="_blank"
@@ -313,15 +369,15 @@ export function ArbitrationMatchesPanel({
                 Décision d&apos;arbitrage humain
               </h3>
               <span className="text-[11px] text-[#5C645E]">
-                Validation automatique depuis le classement interdite
+                Validation auto classement et conversion auto « unknown → finished » interdites
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
               <label className="flex flex-col gap-1 text-xs">
-                <span className="font-semibold text-[#5C645E]">Source à retenir</span>
+                <span className="font-semibold text-[#5C645E]">Source ciblée</span>
                 <select
-                  disabled={activeMatch.phase317Protected}
+                  disabled={controlsDisabled}
                   value={selectedSource}
                   onChange={(e) => setSelectedSource(e.target.value)}
                   className="px-2.5 py-2 rounded-lg border border-[rgba(20,23,21,0.14)] bg-white text-xs"
@@ -339,7 +395,9 @@ export function ArbitrationMatchesPanel({
                 <input
                   type="number"
                   min={0}
-                  disabled={activeMatch.phase317Protected}
+                  max={99}
+                  step={1}
+                  disabled={controlsDisabled}
                   value={homeScore}
                   onChange={(e) => setHomeScore(e.target.value)}
                   className="px-2.5 py-2 rounded-lg border border-[rgba(20,23,21,0.14)] bg-white text-xs tabular-nums"
@@ -351,7 +409,9 @@ export function ArbitrationMatchesPanel({
                 <input
                   type="number"
                   min={0}
-                  disabled={activeMatch.phase317Protected}
+                  max={99}
+                  step={1}
+                  disabled={controlsDisabled}
                   value={awayScore}
                   onChange={(e) => setAwayScore(e.target.value)}
                   className="px-2.5 py-2 rounded-lg border border-[rgba(20,23,21,0.14)] bg-white text-xs tabular-nums"
@@ -361,24 +421,30 @@ export function ArbitrationMatchesPanel({
               <label className="flex flex-col gap-1 text-xs">
                 <span className="font-semibold text-[#5C645E]">Statut officiel</span>
                 <select
-                  disabled={activeMatch.phase317Protected}
+                  disabled={controlsDisabled}
                   value={matchStatus}
                   onChange={(e) => setMatchStatus(e.target.value)}
                   className="px-2.5 py-2 rounded-lg border border-[rgba(20,23,21,0.14)] bg-white text-xs"
                 >
+                  <option value="unknown" disabled>
+                    unknown (non confirmé — choisir un statut officiel)
+                  </option>
                   <option value="finished">finished (terminé)</option>
                   <option value="scheduled">scheduled (programmé)</option>
                   <option value="postponed">postponed (reporté)</option>
                   <option value="suspended">suspended (suspendu)</option>
+                  <option value="cancelled">cancelled (annulé)</option>
                 </select>
               </label>
             </div>
 
             <label className="flex flex-col gap-1 text-xs">
-              <span className="font-semibold text-[#5C645E]">Justification éditoriale obligatoire (≥ 8 caractères)</span>
+              <span className="font-semibold text-[#5C645E]">
+                Justification éditoriale obligatoire (≥ 8 caractères)
+              </span>
               <textarea
                 rows={2}
-                disabled={activeMatch.phase317Protected}
+                disabled={controlsDisabled}
                 value={justification}
                 onChange={(e) => setJustification(e.target.value)}
                 placeholder="Ex. Feuille de match officielle ou recoupement de deux sources fiables…"
@@ -389,7 +455,7 @@ export function ArbitrationMatchesPanel({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                disabled={busy || activeMatch.phase317Protected || justification.trim().length < 8}
+                disabled={controlsDisabled || justification.trim().length < 8}
                 onClick={() => submitArbitration('accept_source')}
                 className="btn-green text-xs py-2 px-3.5 disabled:opacity-45"
               >
@@ -398,30 +464,39 @@ export function ArbitrationMatchesPanel({
               </button>
               <button
                 type="button"
-                disabled={busy || activeMatch.phase317Protected || justification.trim().length < 8}
+                disabled={controlsDisabled || justification.trim().length < 8}
+                onClick={() => submitArbitration('reject_source')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[rgba(229,57,53,0.35)] text-xs font-semibold text-[#E53935] bg-white hover:bg-red-50 disabled:opacity-45"
+              >
+                <Ban size={14} />
+                <span>Rejeter la source ({selectedSource})</span>
+              </button>
+              <button
+                type="button"
+                disabled={controlsDisabled || justification.trim().length < 8}
                 onClick={() => submitArbitration('correct_score')}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#0EA652] text-xs font-semibold text-[#003A1F] bg-white hover:bg-[#0EA652]/10 disabled:opacity-45"
               >
                 <Scale size={14} />
-                <span>Corriger ({homeScore}–{awayScore})</span>
+                <span>Corriger ({homeScore || '—'}–{awayScore || '—'})</span>
               </button>
               <button
                 type="button"
-                disabled={busy || activeMatch.phase317Protected || justification.trim().length < 8}
+                disabled={controlsDisabled || justification.trim().length < 8}
                 onClick={() => submitArbitration('keep_pending')}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#F27D16]/45 text-xs font-semibold text-[#9A4A00] bg-white hover:bg-orange-50 disabled:opacity-45"
               >
                 <PauseCircle size={14} />
-                <span>Maintenir en attente</span>
+                <span>Demander vérification</span>
               </button>
               <button
                 type="button"
-                disabled={busy || activeMatch.phase317Protected || justification.trim().length < 8}
+                disabled={controlsDisabled || justification.trim().length < 8}
                 onClick={() => submitArbitration('reject_proposal')}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[rgba(229,57,53,0.35)] text-xs font-semibold text-[#E53935] bg-white hover:bg-red-50 disabled:opacity-45"
               >
                 <XCircle size={14} />
-                <span>Refuser</span>
+                <span>Rejeter le match</span>
               </button>
             </div>
           </div>

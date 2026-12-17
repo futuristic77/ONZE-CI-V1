@@ -211,22 +211,58 @@ export function NoteRing({ score, size = 96 }: { score: number; size?: number })
   )
 }
 
+export interface RadarAttributePoint {
+  key: string
+  code: string
+  label?: string
+  value: number | null
+}
+
 export function RadarHexChart({
   radar,
+  attributes,
+  attributeSet = 'outfield',
 }: {
-  radar: { vit: number; tir: number; pas: number; dri: number; def: number; phy: number }
+  radar?: { vit: number; tir: number; pas: number; dri: number; def: number; phy: number } | null
+  attributes?: readonly RadarAttributePoint[] | null
+  attributeSet?: 'outfield' | 'goalkeeper'
 }) {
   const cx = 130
   const cy = 115
   const maxR = 72
-  const axes = [
-    { key: 'VIT', val: radar.vit, angle: -90 },
-    { key: 'TIR', val: radar.tir, angle: -30 },
-    { key: 'PAS', val: radar.pas, angle: 30 },
-    { key: 'DRI', val: radar.dri, angle: 90 },
-    { key: 'DÉF', val: radar.def, angle: 150 },
-    { key: 'PHY', val: radar.phy, angle: 210 },
-  ]
+  const angles = [-90, -30, 30, 90, 150, 210]
+
+  const resolvedPoints: Array<{ code: string; val: number | null; angle: number }> =
+    attributes && attributes.length === 6
+      ? attributes.map((a, idx) => ({ code: a.code, val: a.value, angle: angles[idx] }))
+      : radar
+        ? [
+            { code: 'VIT', val: radar.vit, angle: -90 },
+            { code: 'TIR', val: radar.tir, angle: -30 },
+            { code: 'PAS', val: radar.pas, angle: 30 },
+            { code: 'DRI', val: radar.dri, angle: 90 },
+            { code: 'DÉF', val: radar.def, angle: 150 },
+            { code: 'PHY', val: radar.phy, angle: 210 },
+          ]
+        : attributeSet === 'goalkeeper'
+          ? [
+              { code: 'PLO', val: null, angle: -90 },
+              { code: 'JPD', val: null, angle: -30 },
+              { code: 'REF', val: null, angle: 30 },
+              { code: 'PLA', val: null, angle: 90 },
+              { code: 'PRB', val: null, angle: 150 },
+              { code: 'PHY', val: null, angle: 210 },
+            ]
+          : [
+              { code: 'VIT', val: null, angle: -90 },
+              { code: 'TIR', val: null, angle: -30 },
+              { code: 'PAS', val: null, angle: 30 },
+              { code: 'DRI', val: null, angle: 90 },
+              { code: 'DÉF', val: null, angle: 150 },
+              { code: 'PHY', val: null, angle: 210 },
+            ]
+
+  const hasAllValues = resolvedPoints.every((a) => typeof a.val === 'number')
 
   const pointAt = (angleDeg: number, ratio: number) => {
     const rad = (angleDeg * Math.PI) / 180
@@ -234,42 +270,61 @@ export function RadarHexChart({
   }
 
   const ringLevels = [0.25, 0.5, 0.75, 1]
-  const dataPoints = axes
-    .map((a) => pointAt(a.angle, a.val / 100))
-    .map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`)
-    .join(' ')
+  const dataPoints = hasAllValues
+    ? resolvedPoints
+        .map((a) => pointAt(a.angle, (a.val as number) / 100))
+        .map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`)
+        .join(' ')
+    : ''
 
   return (
-    <svg viewBox="0 0 260 232" style={{ width: '100%', maxWidth: 260, display: 'block', margin: '0 auto' }} role="img" aria-label="Radar des qualités sportives">
+    <svg
+      viewBox="0 0 260 232"
+      style={{ width: '100%', maxWidth: 260, display: 'block', margin: '0 auto' }}
+      role="img"
+      aria-label={
+        attributeSet === 'goalkeeper'
+          ? 'Radar des six attributs gardien (Plongeon, Jeu au pied, Réflexes, Placement, Prise de balle, Physique)'
+          : 'Radar des six attributs joueur de champ (Vitesse, Tir, Passes, Dribble, Défense, Physique)'
+      }
+    >
       {ringLevels.map((lvl) => {
-        const pts = axes
+        const pts = resolvedPoints
           .map((a) => pointAt(a.angle, lvl))
           .map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`)
           .join(' ')
         return <polygon key={lvl} points={pts} fill="none" stroke="rgba(20,23,21,0.1)" strokeWidth="1" />
       })}
-      {axes.map((a) => {
+      {resolvedPoints.map((a) => {
         const [x, y] = pointAt(a.angle, 1)
-        return <line key={a.key} x1={cx} y1={cy} x2={x} y2={y} stroke="rgba(20,23,21,0.1)" strokeWidth="1" />
+        return <line key={a.code} x1={cx} y1={cy} x2={x} y2={y} stroke="rgba(20,23,21,0.1)" strokeWidth="1" />
       })}
-      <polygon
-        points={dataPoints}
-        fill="rgba(0, 166, 81, 0.2)"
-        stroke="#00A651"
-        strokeWidth="2"
-        strokeLinejoin="round"
-      />
-      {axes.map((a) => {
-        const [dx, dy] = pointAt(a.angle, a.val / 100)
+      {hasAllValues ? (
+        <polygon
+          points={dataPoints}
+          fill="rgba(14, 166, 82, 0.18)"
+          stroke="#0EA652"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+      ) : (
+        <text x={cx} y={cy + 3} textAnchor="middle" fill="#64748B" fontSize="9.5" fontWeight="700">
+          Attributs indisponibles
+        </text>
+      )}
+      {resolvedPoints.map((a) => {
         const [lx, ly] = pointAt(a.angle, 1.24)
+        const [dx, dy] = typeof a.val === 'number' ? pointAt(a.angle, a.val / 100) : [cx, cy]
         return (
-          <g key={a.key}>
-            <circle cx={dx} cy={dy} r="3.2" fill="#00A651" stroke="#FFFFFF" strokeWidth="1.2" />
+          <g key={a.code}>
+            {typeof a.val === 'number' && (
+              <circle cx={dx} cy={dy} r="3.2" fill="#0EA652" stroke="#FFFFFF" strokeWidth="1.2" />
+            )}
             <text x={lx} y={ly - 4} textAnchor="middle" fill="#5C645E" fontSize="9" fontWeight="700">
-              {a.key}
+              {a.code}
             </text>
-            <text x={lx} y={ly + 8} textAnchor="middle" fill="#141715" fontSize="11" fontWeight="800" fontFamily="Montserrat, sans-serif">
-              {a.val}
+            <text x={lx} y={ly + 8} textAnchor="middle" fill={typeof a.val === 'number' ? '#141715' : '#64748B'} fontSize="11" fontWeight="800" fontFamily="Montserrat, sans-serif">
+              {typeof a.val === 'number' ? a.val : '—'}
             </text>
           </g>
         )

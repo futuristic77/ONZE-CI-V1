@@ -2,7 +2,7 @@ import { createFileRoute, Outlet, useRouterState } from '@tanstack/react-router'
 import { SectionPage } from '@/components/section-page'
 
 export const Route = createFileRoute('/joueurs')({
-  head: () => ({ meta: [{ title: 'Joueurs — ONZE CI' }] }),
+  head: () => ({ meta: [{ title: 'Joueurs, Classements & Notes — ONZE CI' }] }),
   component: PlayersRoute,
 })
 

@@ -219,7 +219,7 @@ test('alias management validates sol-fc proposal, blocks collisions, preserves h
       justification: 'Test conservation historique',
     })
     assert.equal(delApproved.status, 200)
-    const afterDel = getAdminGovernanceState(env)
+    const afterDel = await getAdminGovernanceState(env)
     const sol2 = afterDel.aliases.find((a) => a.id === 'al-sol-2')
     assert.equal(sol2.validationStatus, 'deactivated')
 
