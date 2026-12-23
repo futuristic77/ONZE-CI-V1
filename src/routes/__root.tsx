@@ -1,6 +1,7 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router'
 import { SiteShell } from '@/components/site-shell'
 import { PwaRegistration } from '@/components/pwa-registration'
+import { PublishedOverlayProvider } from '@/lib/published-context'
 import '../styles.css'
 
 export const Route = createRootRoute({
@@ -27,7 +28,9 @@ function RootDocument() {
     <html lang="fr" className="bg-background">
       <head><HeadContent /></head>
       <body className="font-sans antialiased">
-        <SiteShell><Outlet /></SiteShell>
+        <PublishedOverlayProvider>
+          <SiteShell><Outlet /></SiteShell>
+        </PublishedOverlayProvider>
         <PwaRegistration />
         <Scripts />
       </body>

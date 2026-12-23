@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react'
 import type { ClubProfile } from '@/lib/onze-data'
+import { usePublishedOverlay } from '@/lib/published-context'
 
 export function OnzeLogoLockup({ large = false }: { large?: boolean }) {
   return (
@@ -56,13 +58,47 @@ export function ClubCrestBadge({
   club,
   size = 44,
   asecSubtitle = 'MIMOSAS',
+  logoUrl,
 }: {
-  club: Pick<ClubProfile, 'shortName' | 'primaryColor' | 'secondaryColor' | 'name'>
+  club: Pick<ClubProfile, 'shortName' | 'primaryColor' | 'secondaryColor' | 'name'> & { slug?: string }
   size?: number
   asecSubtitle?: 'MIMOSAS' | 'MIMOSAE'
+  logoUrl?: string | null
 }) {
+  const { getClubLogoUrl, getClubOverlay } = usePublishedOverlay()
+  const [imgFailed, setImgFailed] = useState(false)
+  const resolvedLogoUrl = logoUrl ?? getClubLogoUrl(club.slug)
+  const clubOverlay = getClubOverlay(club.slug)
   const height = Math.round(size * 1.14)
-  const upperShort = club.shortName.toUpperCase()
+  const upperShort = (clubOverlay?.shortName ?? club.shortName).toUpperCase()
+  const resolvedPrimary = clubOverlay?.primaryColor ?? club.primaryColor
+  const resolvedSecondary = clubOverlay?.secondaryColor ?? club.secondaryColor
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [resolvedLogoUrl])
+
+  if (resolvedLogoUrl && !imgFailed) {
+    return (
+      <span
+        className="crest-badge"
+        title={clubOverlay?.name ?? club.name}
+        aria-hidden="true"
+        style={{ width: size, height, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+      >
+        <img
+          src={resolvedLogoUrl}
+          alt=""
+          width={size}
+          height={size}
+          loading="lazy"
+          decoding="async"
+          onError={() => setImgFailed(true)}
+          style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+        />
+      </span>
+    )
+  }
 
   if (upperShort === 'ASEC') {
     return (
@@ -136,17 +172,17 @@ export function ClubCrestBadge({
     )
   }
 
-  const isLightPrimary = club.primaryColor.toUpperCase() === '#EAB308' || club.primaryColor.toUpperCase() === '#F1C40F'
+  const isLightPrimary = resolvedPrimary.toUpperCase() === '#EAB308' || resolvedPrimary.toUpperCase() === '#F1C40F'
   const textColor = isLightPrimary ? '#141715' : '#FFFFFF'
   const fontSize = club.shortName.length > 5 ? 8.5 : club.shortName.length > 4 ? 10 : 12
 
   return (
-    <span className="crest-badge" title={club.name} aria-hidden="true">
+    <span className="crest-badge" title={clubOverlay?.name ?? club.name} aria-hidden="true">
       <svg width={size} height={height} viewBox="0 0 44 50" fill="none">
         <path
           d="M22 2L40 7.5V23.5C40 35.5 31.8 43.8 22 48C12.2 43.8 4 35.5 4 23.5V7.5L22 2Z"
-          fill={club.primaryColor}
-          stroke={club.secondaryColor}
+          fill={resolvedPrimary}
+          stroke={resolvedSecondary}
           strokeWidth="2.4"
         />
         <path

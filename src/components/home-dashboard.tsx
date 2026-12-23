@@ -6,19 +6,56 @@ import { ClubCrestBadge, StadiumOutlineIcon } from '@/components/onze-visuals'
 import { PlayerPortraitWithRating } from '@/components/player-rating-lockup'
 import { CLUBS, FIXTURES, NEWS_ITEMS, STANDINGS_BY_MODE, getClubBySlug } from '@/lib/onze-data'
 import { DEFAULT_SEASON, getDemoPublicPlayers, rankTopAssists, rankTopScorers } from '@/lib/player-analytics'
+import { usePublishedOverlay } from '@/lib/published-context'
 
 export function HomeDashboard() {
+  const { snapshot, getMatchOverlay, getPlayerPhoto } = usePublishedOverlay()
+  const hasPublishedData = Boolean(
+    snapshot &&
+      (snapshot.clubs.length > 0 ||
+        snapshot.players.length > 0 ||
+        snapshot.matches.length > 0 ||
+        snapshot.standings.length > 0 ||
+        Object.keys(snapshot.mediaByEntity).length > 0),
+  )
+
   const featuredMatches = FIXTURES
     .filter((match) => match.featuredOrder !== undefined)
     .sort((a, b) => a.featuredOrder! - b.featuredOrder!)
     .slice(0, 4)
+    .map((match) => {
+      const ov = getMatchOverlay(match.id)
+      if (!ov) return match
+      return {
+        ...match,
+        homeScore: ov.homeScore ?? match.homeScore,
+        awayScore: ov.awayScore ?? match.awayScore,
+        venue: ov.venue || match.venue,
+        status: (ov.status === 'live' || ov.status === 'scheduled' || ov.status === 'finished'
+          ? ov.status
+          : match.status) as typeof match.status,
+      }
+    })
   const leadMatch = featuredMatches[0] ?? FIXTURES[0]
   const leadHome = getClubBySlug(leadMatch.homeSlug)
   const leadAway = getClubBySlug(leadMatch.awaySlug)
 
   const leadNews = NEWS_ITEMS[0]
   const secondaryNews = NEWS_ITEMS.slice(1, 3)
-  const compactStandings = STANDINGS_BY_MODE.general.slice(0, 5)
+  const compactStandings =
+    snapshot && snapshot.standings.length > 0
+      ? snapshot.standings.slice(0, 5).map((row) => {
+          const diffVal = row.goalsFor - row.goalsAgainst
+          return {
+            rank: row.rank,
+            clubSlug: row.clubSlug,
+            clubName: row.clubName,
+            played: row.played,
+            diff: diffVal > 0 ? `+${diffVal}` : String(diffVal),
+            points: row.points,
+          }
+        })
+      : STANDINGS_BY_MODE.general.slice(0, 5)
   const discoverClubs = CLUBS.filter((c) => c.slug !== 'demo-abidjan').slice(0, 5)
 
   const demoPlayers = getDemoPublicPlayers(DEFAULT_SEASON)
@@ -33,9 +70,13 @@ export function HomeDashboard() {
   return (
     <div className="page-shell">
       <DataStatusNotice
-        status="demo"
+        status={hasPublishedData ? 'official_verified' : 'demo'}
         sectionLabel="Accueil · Ligue 1"
-        detail="Les rencontres, classements et classements individuels de l'accueil utilisent le jeu de démonstration séparé ; les données collectées en STAGING ne sont jamais publiées sans validation éditoriale."
+        detail={
+          hasPublishedData
+            ? `Des éléments publiés depuis /administration sont actifs (version cache #${snapshot?.cacheVersion ?? 1}). Les sections non publiées restent sur le jeu de démonstration séparé.`
+            : "Les rencontres, classements et classements individuels de l'accueil utilisent le jeu de démonstration séparé ; les données collectées en STAGING ne sont jamais publiées sans validation éditoriale."
+        }
         compact
       />
 
@@ -275,7 +316,8 @@ export function HomeDashboard() {
 
             <div className="players-watch-grid">
               {featuredPlayers.map((player, idx) => {
-                const thumbSrc = player.thumbnailUrl ?? player.portraitUrl
+                const publishedPhoto = getPlayerPhoto(player.id) ?? getPlayerPhoto(player.slug)
+                const thumbSrc = publishedPhoto?.url ?? player.thumbnailUrl ?? player.portraitUrl
                 return (
                   <Link
                     key={player.id}
@@ -294,6 +336,13 @@ export function HomeDashboard() {
                           referrerPolicy="no-referrer"
                           loading="lazy"
                           decoding="async"
+                          style={
+                            publishedPhoto?.cropHint
+                              ? {
+                                  objectPosition: `${publishedPhoto.cropHint.x}% ${publishedPhoto.cropHint.y}%`,
+                                }
+                              : undefined
+                          }
                         />
                       ) : (
                         <div

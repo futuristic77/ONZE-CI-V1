@@ -1,14 +1,19 @@
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
   Database,
   History,
+  Image as ImageIcon,
   LayoutDashboard,
+  ListOrdered,
   Loader2,
   Lock,
   LogOut,
+  Rocket,
   Scale,
+  Settings2,
   ShieldCheck,
   Tag,
   Trophy,
@@ -30,26 +35,45 @@ import {
 } from './anomalies-players-sources-audit'
 import { ArbitrationMatchesPanel } from './arbitration-matches-panel'
 import { ClubsAliasesPanel } from './clubs-aliases-panel'
+import {
+  PublicationCenterPanel,
+  QuickEditorialForms,
+  SettingsPanel,
+  SourceRegistrySection,
+  StandingsManagerPanel,
+  StatsManagerPanel,
+} from './editorial-cms-panels'
+import { MediaManagerPanel } from './media-manager-panel'
 
 type AdminSection =
   | 'overview'
+  | 'sources'
+  | 'matches'
   | 'clubs'
   | 'players'
-  | 'matches'
+  | 'standings'
+  | 'stats'
+  | 'media'
   | 'arbitration'
-  | 'sources'
+  | 'publication'
   | 'audit'
+  | 'settings'
 
 const DEFAULT_MATCH_KEY = 'match:2026-2027:j8:co-korhogo-vs-rca'
 
 const NAV_ITEMS: Array<{ id: AdminSection; label: string; icon: typeof LayoutDashboard }> = [
-  { id: 'overview', label: 'Vue générale', icon: LayoutDashboard },
-  { id: 'clubs', label: 'Clubs et identités', icon: Tag },
+  { id: 'overview', label: 'Tableau de bord', icon: LayoutDashboard },
+  { id: 'sources', label: 'Collecteurs et sources', icon: Activity },
+  { id: 'matches', label: 'Matchs', icon: Trophy },
+  { id: 'clubs', label: 'Clubs', icon: Tag },
   { id: 'players', label: 'Joueurs', icon: Users },
-  { id: 'matches', label: 'Matchs et résultats', icon: Trophy },
-  { id: 'arbitration', label: 'Arbitrages', icon: Scale },
-  { id: 'sources', label: 'Sources et collectes', icon: Activity },
-  { id: 'audit', label: 'Historique et audit', icon: History },
+  { id: 'standings', label: 'Classements', icon: ListOrdered },
+  { id: 'stats', label: 'Statistiques', icon: BarChart3 },
+  { id: 'media', label: 'Gestion des médias', icon: ImageIcon },
+  { id: 'arbitration', label: "Centre d'arbitrage", icon: Scale },
+  { id: 'publication', label: 'Publication', icon: Rocket },
+  { id: 'audit', label: "Historique et journal d'audit", icon: History },
+  { id: 'settings', label: 'Paramètres', icon: Settings2 },
 ]
 
 const AUTH_FAILURE_CODES = new Set([
@@ -85,6 +109,7 @@ export function AdminWorkspace() {
 
   const [governanceState, setGovernanceState] = useState<AdminGovernanceState | null>(null)
   const [lastStagingReport, setLastStagingReport] = useState<Record<string, unknown> | null>(null)
+  const [lastPublicationSim, setLastPublicationSim] = useState<Record<string, unknown> | null>(null)
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
 
@@ -96,6 +121,7 @@ export function AdminWorkspace() {
     setActorEmail(null)
     setGovernanceState(null)
     setLastStagingReport(null)
+    setLastPublicationSim(null)
     setFeedback(null)
     setSection('overview')
     setSelectedMatchId(DEFAULT_MATCH_KEY)
@@ -303,6 +329,20 @@ export function AdminWorkspace() {
       setGovernanceState(json.state)
       if (json.extra?.stagingStatus && typeof json.extra.stagingStatus === 'object') {
         setLastStagingReport(json.extra.stagingStatus as Record<string, unknown>)
+      }
+      if (json.extra?.publicationSimulation && typeof json.extra.publicationSimulation === 'object') {
+        setLastPublicationSim(json.extra.publicationSimulation as Record<string, unknown>)
+      }
+      if (payload.action === 'publish_to_onze_ci' || payload.action === 'rollback_publication') {
+        try {
+          new BroadcastChannel('onze-ci-published-updates').postMessage({
+            type: 'published',
+            at: Date.now(),
+          })
+          window.dispatchEvent(new CustomEvent('onze-ci:published'))
+        } catch {
+          // BroadcastChannel optional
+        }
       }
       setFeedback({ kind: 'success', text: json.message ?? 'Modification enregistrée.' })
       return true
@@ -546,50 +586,170 @@ export function AdminWorkspace() {
 
         <main className="lg:col-span-9 min-w-0">
           {section === 'overview' && (
-            <OverviewPanel
-              state={governanceState}
-              onNavigate={setSection}
-              onOpenMatchArbitration={(matchId) => {
-                setSelectedMatchId(matchId)
-                setSection('arbitration')
-              }}
-            />
-          )}
-          {section === 'clubs' && (
-            <ClubsAliasesPanel
-              clubs={governanceState.clubs}
-              aliases={governanceState.aliases}
-              auditLogs={governanceState.auditLogs}
-              busy={busy}
-              onAction={handleGovernanceAction}
-            />
-          )}
-          {section === 'players' && <PlayersGovernancePanel players={governanceState.players} />}
-          {(section === 'matches' || section === 'arbitration') && (
-            <ArbitrationMatchesPanel
-              matches={governanceState.matches}
-              mode={section === 'matches' ? 'matches' : 'arbitration'}
-              selectedMatchId={selectedMatchId}
-              onSelectMatch={setSelectedMatchId}
-              onOpenArbitration={(matchId) => {
-                setSelectedMatchId(matchId)
-                setSection('arbitration')
-              }}
-              busy={busy}
-              onAction={handleGovernanceAction}
-            />
+            <div className="flex flex-col gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSection('media')}
+                  className="section-card text-left hover:border-[#0EA652]/40 transition-colors"
+                >
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#5C645E]">Médias actifs</div>
+                  <div className="text-2xl font-extrabold font-display text-[#141715] mt-1 tabular-nums">
+                    {(governanceState.mediaAssets ?? []).filter((m) => !m.archived).length}
+                  </div>
+                  <div className="text-[11px] text-[#5C645E] mt-1">Logos, portraits &amp; stades</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSection('standings')}
+                  className="section-card text-left hover:border-[#0EA652]/40 transition-colors"
+                >
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#5C645E]">Classement éditorial</div>
+                  <div className="text-2xl font-extrabold font-display text-[#141715] mt-1 tabular-nums">
+                    {(governanceState.standings ?? []).length}
+                  </div>
+                  <div className="text-[11px] text-[#5C645E] mt-1">Lignes suivies</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSection('publication')}
+                  className="section-card text-left hover:border-[#0EA652]/40 transition-colors"
+                >
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#5C645E]">Publications</div>
+                  <div className="text-2xl font-extrabold font-display text-[#0EA652] mt-1 tabular-nums">
+                    {(governanceState.publications ?? []).length}
+                  </div>
+                  <div className="text-[11px] text-[#5C645E] mt-1 tabular-nums">
+                    Cache v{governanceState.cacheVersion ?? 1}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSection('sources')}
+                  className="section-card text-left hover:border-[#0EA652]/40 transition-colors"
+                >
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#5C645E]">Sources registre</div>
+                  <div className="text-2xl font-extrabold font-display text-[#141715] mt-1 tabular-nums">
+                    {(governanceState.sourceRegistry ?? []).length}
+                  </div>
+                  <div className="text-[11px] text-[#5C645E] mt-1">GSA actif · SofaScore réf.</div>
+                </button>
+              </div>
+              <OverviewPanel
+                state={governanceState}
+                onNavigate={setSection}
+                onOpenMatchArbitration={(matchId) => {
+                  setSelectedMatchId(matchId)
+                  setSection('arbitration')
+                }}
+              />
+            </div>
           )}
           {section === 'sources' && (
-            <SourcesAndAnomaliesPanel
-              sources={governanceState.sources}
-              recentRuns={governanceState.recentRuns ?? []}
-              anomalies={governanceState.anomalies}
-              summary={governanceState.summary}
-              cadencePolicies={governanceState.cadencePolicies ?? []}
-              freshnessSummary={governanceState.freshnessSummary}
-              sourceAlerts={governanceState.sourceAlerts ?? []}
-              lastDryRunSummary={governanceState.lastDryRunSummary}
-              lastStagingReport={lastStagingReport}
+            <div className="flex flex-col gap-4">
+              <SourceRegistrySection sources={governanceState.sourceRegistry ?? []} />
+              <SourcesAndAnomaliesPanel
+                sources={governanceState.sources}
+                recentRuns={governanceState.recentRuns ?? []}
+                anomalies={governanceState.anomalies}
+                summary={governanceState.summary}
+                cadencePolicies={governanceState.cadencePolicies ?? []}
+                freshnessSummary={governanceState.freshnessSummary}
+                sourceAlerts={governanceState.sourceAlerts ?? []}
+                lastDryRunSummary={governanceState.lastDryRunSummary}
+                lastStagingReport={lastStagingReport}
+                busy={busy}
+                onAction={handleGovernanceAction}
+              />
+            </div>
+          )}
+          {section === 'clubs' && (
+            <div className="flex flex-col gap-4">
+              <QuickEditorialForms
+                kind="club"
+                clubs={governanceState.clubs}
+                busy={busy}
+                onAction={handleGovernanceAction}
+              />
+              <ClubsAliasesPanel
+                clubs={governanceState.clubs}
+                aliases={governanceState.aliases}
+                auditLogs={governanceState.auditLogs}
+                busy={busy}
+                onAction={handleGovernanceAction}
+              />
+            </div>
+          )}
+          {section === 'players' && (
+            <div className="flex flex-col gap-4">
+              <QuickEditorialForms
+                kind="player"
+                clubs={governanceState.clubs}
+                busy={busy}
+                onAction={handleGovernanceAction}
+              />
+              <PlayersGovernancePanel players={governanceState.players} />
+            </div>
+          )}
+          {(section === 'matches' || section === 'arbitration') && (
+            <div className="flex flex-col gap-4">
+              {section === 'matches' && (
+                <QuickEditorialForms
+                  kind="match"
+                  clubs={governanceState.clubs}
+                  busy={busy}
+                  onAction={handleGovernanceAction}
+                />
+              )}
+              <ArbitrationMatchesPanel
+                matches={governanceState.matches}
+                mode={section === 'matches' ? 'matches' : 'arbitration'}
+                selectedMatchId={selectedMatchId}
+                onSelectMatch={setSelectedMatchId}
+                onOpenArbitration={(matchId) => {
+                  setSelectedMatchId(matchId)
+                  setSection('arbitration')
+                }}
+                busy={busy}
+                onAction={handleGovernanceAction}
+              />
+            </div>
+          )}
+          {section === 'standings' && (
+            <StandingsManagerPanel
+              standings={governanceState.standings ?? []}
+              clubs={governanceState.clubs}
+              busy={busy}
+              onAction={handleGovernanceAction}
+            />
+          )}
+          {section === 'stats' && (
+            <StatsManagerPanel
+              statsEntries={governanceState.statsEntries ?? []}
+              clubs={governanceState.clubs}
+              busy={busy}
+              onAction={handleGovernanceAction}
+            />
+          )}
+          {section === 'media' && (
+            <MediaManagerPanel
+              mediaAssets={governanceState.mediaAssets ?? []}
+              clubs={governanceState.clubs}
+              players={governanceState.players}
+              accessToken={accessToken}
+              busy={busy}
+              onAction={handleGovernanceAction}
+              onRefreshState={async () => {
+                if (accessToken) {
+                  await loadGovernanceState(accessToken)
+                }
+              }}
+            />
+          )}
+          {section === 'publication' && (
+            <PublicationCenterPanel
+              state={governanceState}
+              lastSimulation={lastPublicationSim}
               busy={busy}
               onAction={handleGovernanceAction}
             />
@@ -598,6 +758,13 @@ export function AdminWorkspace() {
             <AuditHistoryPanel
               auditLogs={governanceState.auditLogs}
               environmentMode={governanceState.environmentMode}
+            />
+          )}
+          {section === 'settings' && (
+            <SettingsPanel
+              settings={governanceState.settings}
+              busy={busy}
+              onAction={handleGovernanceAction}
             />
           )}
         </main>

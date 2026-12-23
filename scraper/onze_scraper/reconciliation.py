@@ -33,6 +33,8 @@ SOURCE_PRIORITY_RANK: dict[str, int] = {
     "club_official_site": SourcePriority.OFFICIAL_CLUB_SITE.value,
     "afad": SourcePriority.AFAD_CLUB_PORTAL.value,
     "10namic": SourcePriority.LEAGUE_COMPETITION_HUB.value,
+    "gsa": SourcePriority.LEAGUE_COMPETITION_HUB.value + 1,
+    "sofascore": SourcePriority.SECONDARY_CONTROL_API.value,
     "api_football": SourcePriority.SECONDARY_CONTROL_API.value,
 }
 
@@ -41,8 +43,10 @@ SOURCE_AUTHORITY_POLICY: dict[str, dict[str, float]] = {
     "human_arbitration": {"club": 1.00, "player": 1.00, "match": 1.00, "standing": 1.00},
     "club_official_site": {"club": 0.95, "player": 0.95, "match": 0.85, "standing": 0.70},
     "10namic": {"club": 0.85, "player": 0.70, "match": 0.90, "standing": 0.90},
+    "gsa": {"club": 0.75, "player": 0.65, "match": 0.82, "standing": 0.84},
     "afad": {"club": 0.75, "player": 0.95, "match": 0.80, "standing": 0.75},
     "asec": {"club": 0.75, "player": 0.95, "match": 0.80, "standing": 0.75},
+    "sofascore": {"club": 0.00, "player": 0.00, "match": 0.00, "standing": 0.00},
 }
 
 

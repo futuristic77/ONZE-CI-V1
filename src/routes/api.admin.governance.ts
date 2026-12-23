@@ -2,11 +2,17 @@ import { createFileRoute } from '@tanstack/react-router'
 import { authenticateSupabaseAdminRequest } from '../lib/server/admin-auth.ts'
 import {
   GovernanceError,
+  createGovernanceRepository,
   executeAdminGovernanceAction,
   getAdminGovernanceStateAsync,
   resolveActivatedStagingRuntimeEnv,
   type AdminGovernanceActionPayload,
 } from '../lib/server/admin-governance.ts'
+import {
+  EDITORIAL_ACTION_NAMES,
+  enrichGovernanceStateWithEditorial,
+  executeEditorialAction,
+} from '../lib/server/editorial-actions.ts'
 import { redactSecrets } from '../lib/server/python-scraper-bridge.ts'
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -28,7 +34,12 @@ export async function handleAdminGovernanceGet(
     return jsonResponse({ ok: false, error: auth.error ?? 'Unauthorized', code: auth.code }, auth.status)
   }
   try {
-    const state = await getAdminGovernanceStateAsync(sourceEnv)
+    const repo = createGovernanceRepository(sourceEnv)
+    const [baseState, store] = await Promise.all([
+      getAdminGovernanceStateAsync(sourceEnv),
+      repo.loadStore(),
+    ])
+    const state = enrichGovernanceStateWithEditorial(baseState, store, sourceEnv)
     return jsonResponse({ ok: true, actor: auth.actor, state }, 200)
   } catch (err) {
     if (err instanceof GovernanceError) {
@@ -55,9 +66,9 @@ export async function handleAdminGovernancePost(
     return jsonResponse({ ok: false, error: auth.error ?? 'Unauthorized', code: auth.code }, auth.status)
   }
 
-  let payload: AdminGovernanceActionPayload
+  let payload: Record<string, unknown>
   try {
-    payload = (await request.json()) as AdminGovernanceActionPayload
+    payload = (await request.json()) as Record<string, unknown>
   } catch {
     return jsonResponse({ ok: false, error: 'Corps JSON invalide.' }, 400)
   }
@@ -67,8 +78,32 @@ export async function handleAdminGovernancePost(
   }
 
   try {
-    const result = await executeAdminGovernanceAction(payload, auth.actor, sourceEnv)
-    return jsonResponse(result, 200)
+    if (EDITORIAL_ACTION_NAMES.has(payload.action)) {
+      const repo = createGovernanceRepository(sourceEnv)
+      const [baseState, store] = await Promise.all([
+        getAdminGovernanceStateAsync(sourceEnv),
+        repo.loadStore(),
+      ])
+      const { message, extra } = executeEditorialAction({
+        payload,
+        actor: auth.actor,
+        store,
+        environmentMode: repo.environmentMode,
+        sourceEnv,
+      })
+      const state = enrichGovernanceStateWithEditorial(baseState, store, sourceEnv)
+      return jsonResponse({ ok: true, message, ...(extra ? { extra } : {}), state }, 200)
+    }
+
+    const result = await executeAdminGovernanceAction(
+      payload as unknown as AdminGovernanceActionPayload,
+      auth.actor,
+      sourceEnv,
+    )
+    const repo = createGovernanceRepository(sourceEnv)
+    const store = await repo.loadStore()
+    const state = enrichGovernanceStateWithEditorial(result.state, store, sourceEnv)
+    return jsonResponse({ ...result, state }, 200)
   } catch (err) {
     if (err instanceof GovernanceError) {
       return jsonResponse(

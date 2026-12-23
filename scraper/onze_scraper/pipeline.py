@@ -18,6 +18,7 @@ from onze_scraper.collectors.afad import AfadCollector
 from onze_scraper.collectors.api_football import ApiFootballControlCollector
 from onze_scraper.collectors.asec import AsecCollector
 from onze_scraper.collectors.club_sites import ClubSiteConfig, ClubSitesCollector
+from onze_scraper.collectors.gsa import GsaCollector
 from onze_scraper.collectors.tennamic import TennamicCollector
 from onze_scraper.contracts import (
     CollectionBundle,
@@ -393,19 +394,24 @@ def build_operational_free_providers(
     *,
     include_asec: bool = True,
     include_extended_afad: bool = True,
+    include_gsa: bool = False,
     afad_club_match_urls: list[str] | None = None,
     club_configs: list[ClubSiteConfig] | None = None,
     http_client: PoliteHttpClient | None = None,
 ) -> list[SportsDataProvider]:
-    """Build the 0-FCFA free operational collector suite (10namic + AFAD extended + ASEC). API-Football strictly excluded."""
-    return build_default_providers(
+    """Build the 0-FCFA free operational collector suite (10namic + AFAD extended + ASEC + optional GSA). API-Football and SofaScore auto-collect strictly excluded."""
+    client = http_client or PoliteHttpClient()
+    providers = build_default_providers(
         include_api_football=False,
         include_asec=include_asec,
         include_extended_afad=include_extended_afad,
         afad_club_match_urls=afad_club_match_urls,
         club_configs=club_configs,
-        http_client=http_client,
+        http_client=client,
     )
+    if include_gsa:
+        providers.append(GsaCollector(http_client=client))
+    return providers
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -450,6 +456,11 @@ def main(argv: list[str] | None = None) -> int:
         "--operational",
         action="store_true",
         help="Enable full 0-FCFA free operational collector suite (10namic + extended AFAD + ASEC; excludes API-Football)",
+    )
+    parser.add_argument(
+        "--include-gsa",
+        action="store_true",
+        help="Include polite robots.txt-enforced Global Sports Archive public HTML collector (no logo/photo copy)",
     )
     parser.add_argument(
         "--scheduler-state-file",
@@ -554,10 +565,12 @@ def main(argv: list[str] | None = None) -> int:
     alias_registry = build_runtime_alias_registry(dynamic_rules)
 
     providers = (
-        build_operational_free_providers()
+        build_operational_free_providers(include_gsa=args.include_gsa)
         if args.operational
         else build_default_providers(include_api_football=args.include_api_football)
     )
+    if args.include_gsa and not args.operational:
+        providers.append(GsaCollector())
 
     editorial_decisions: Sequence[EditorialDecision] = APPROVED_EDITORIAL_DECISIONS
     if args.write:

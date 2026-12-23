@@ -17,6 +17,141 @@ export type MatchArbitrationAction = 'accept_source' | 'reject_proposal' | 'keep
 
 export type MatchValidationState = 'validated' | 'pending' | 'divergent' | 'rejected'
 
+export type PublicationWorkflowStatus =
+  | 'to_verify'
+  | 'pending'
+  | 'validated'
+  | 'ready_to_publish'
+  | 'published'
+  | 'rejected'
+  | 'needs_correction'
+
+export type MediaAssetType =
+  | 'club_logo'
+  | 'player_photo'
+  | 'stadium_photo'
+  | 'club_cover'
+  | 'competition_visual'
+  | 'editorial_image'
+
+export interface MediaCropHint {
+  x: number
+  y: number
+  zoom: number
+}
+
+export interface AdminMediaAssetItem {
+  id: string
+  entityType: 'club' | 'player' | 'stadium' | 'competition' | 'editorial'
+  entityId: string
+  entityLabel: string
+  assetType: MediaAssetType
+  filename: string
+  mimeType: string
+  sizeBytes: number
+  storagePath: string
+  bucketName: string
+  url: string
+  version: number
+  visibility: 'draft' | 'public'
+  publicationStatus: PublicationWorkflowStatus
+  cropHint: MediaCropHint | null
+  altText: string
+  credit: string
+  sha256: string
+  uploadedBy: string
+  uploadedAt: string
+  replacesAssetId: string | null
+  archived: boolean
+}
+
+export interface AdminStandingItem {
+  id: string
+  season: string
+  clubSlug: string
+  clubName: string
+  rank: number
+  played: number
+  won: number
+  drawn: number
+  lost: number
+  goalsFor: number
+  goalsAgainst: number
+  points: number
+  source: string
+  validationStatus: MatchValidationState
+  publicationStatus: PublicationWorkflowStatus
+  updatedAt: string
+}
+
+export interface AdminStatEntryItem {
+  id: string
+  season: string
+  category: 'scorer' | 'assist' | 'decisive' | 'rating' | 'match_stat' | 'team_stat'
+  entityType: 'player' | 'club' | 'match'
+  entityId: string
+  entityName: string
+  clubSlug: string
+  metricLabel: string
+  metricValue: number
+  verified: boolean
+  source: string
+  note: string
+  publicationStatus: PublicationWorkflowStatus
+  updatedAt: string
+}
+
+export interface SourceRegistryItem {
+  id: string
+  name: string
+  referenceUrl: string
+  collectionType: 'html_scraper' | 'manual_reference' | 'api_control' | 'club_site'
+  authorizationStatus: 'authorized_robots' | 'pending_authorization' | 'blocked_fail_closed' | 'excluded'
+  autoCollectEnabled: boolean
+  robotsAllowed: boolean
+  accessibleCategories: string[]
+  authorityWeight: number
+  lastCollectedAt: string | null
+  lastSuccessAt: string | null
+  freshnessStatus: 'fresh' | 'aging' | 'stale' | 'unknown'
+  recordsCount: number
+  errorsCount: number
+  lastDurationMs: number | null
+  lastHttpStatus: number | null
+  changeHistory: Array<{ at: string; summary: string }>
+  note: string
+}
+
+export interface PublicationBatchItem {
+  id: string
+  version: number
+  publishedAt: string
+  actorId: string
+  actorEmail: string | null
+  targetEnvironment: 'local_sandbox' | 'staging' | 'production_dry_run'
+  status: 'simulated' | 'published' | 'partial' | 'blocked'
+  entityCounts: Record<string, number>
+  publishedIds: string[]
+  pendingIds: string[]
+  failedItems: Array<{ id: string; reason: string }>
+  cacheTagsInvalidated: string[]
+  summary: string
+  rollbackRefId: string | null
+}
+
+export interface AdminSettingsConfig {
+  season: string
+  liveMatchEnabled: false
+  autoPublishEnabled: false
+  gsaCollectorEnabled: boolean
+  sofascoreAutoCollectEnabled: false
+  sofascoreAuthorizationRef: string | null
+  defaultCacheTtlSeconds: number
+  maxUploadBytes: number
+  svgSanitizationStrict: true
+  defaultBucketName: string
+}
+
 export interface CanonicalClubItem {
   canonicalSlug: string
   officialName: string
@@ -24,6 +159,13 @@ export interface CanonicalClubItem {
   city: string
   stadium: string
   isActive: boolean
+  primaryColor?: string | null
+  secondaryColor?: string | null
+  logoUrl?: string | null
+  logoVersion?: number
+  coverUrl?: string | null
+  description?: string | null
+  publicationStatus?: PublicationWorkflowStatus
 }
 
 export interface ClubAliasItem {
@@ -131,6 +273,8 @@ export interface AdminMatchItem {
     rule: string
     noteFr: string
   } | null
+  publicationStatus?: PublicationWorkflowStatus
+  statsJson?: Record<string, unknown> | null
   sources: MatchSourceObservation[]
   versionHistory: MatchVersionEntry[]
   priorDecisions: PriorEditorialDecision[]
@@ -159,6 +303,12 @@ export interface AdminPlayerGovernanceItem {
   quarantineReason: string | null
   publishEligible?: boolean
   blockingReasons?: string[]
+  publicationStatus?: PublicationWorkflowStatus
+  photoVersion?: number
+  photoCrop?: MediaCropHint | null
+  biography?: string | null
+  height?: string | null
+  preferredFoot?: string | null
   seasonStats?: {
     appearances?: number | null
     starts?: number | null
@@ -333,6 +483,13 @@ export interface AdminGovernanceState {
   cadencePolicies?: CadencePolicySummary[]
   freshnessSummary?: FreshnessSummaryItem
   sourceAlerts?: SourceFailureAlertItem[]
+  sourceRegistry?: SourceRegistryItem[]
+  standings?: AdminStandingItem[]
+  statsEntries?: AdminStatEntryItem[]
+  mediaAssets?: AdminMediaAssetItem[]
+  publications?: PublicationBatchItem[]
+  settings?: AdminSettingsConfig
+  cacheVersion?: number
   summary: {
     canonicalClubsCount: number
     approvedAliasesCount: number
