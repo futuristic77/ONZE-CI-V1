@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, ChevronRight, MapPin } from 'lucide-react'
+import { DataStatusNotice } from '@/components/data-status-notice'
 import { AnimatedNumber, RevealSection, staggerStyle } from '@/components/motion-primitives'
 import { ClubCrestBadge, StadiumOutlineIcon } from '@/components/onze-visuals'
 import { PlayerPortraitWithRating } from '@/components/player-rating-lockup'
@@ -31,6 +32,13 @@ export function HomeDashboard() {
 
   return (
     <div className="page-shell">
+      <DataStatusNotice
+        status="demo"
+        sectionLabel="Accueil · Ligue 1"
+        detail="Les rencontres, classements et classements individuels de l'accueil utilisent le jeu de démonstration séparé ; les données collectées en STAGING ne sont jamais publiées sans validation éditoriale."
+        compact
+      />
+
       {/* SCREEN 1 MATCHS À LA UNE (1000103116.jpg exact fidelity) */}
       <section className="home-matches-strip" aria-labelledby="home-matches-title">
         <div className="section-header-row">

@@ -26,6 +26,7 @@ from onze_scraper.contracts import (
     ErrorLogRecord,
     MatchRecord,
     PlayerRecord,
+    SeasonProvenance,
     SourcePriority,
     StandingRecord,
     ValidationStatus,
@@ -36,6 +37,7 @@ from onze_scraper.validation import (
     SeasonDetectionResult,
     apply_page_season_verification,
     extract_html_season_info,
+    infer_season_from_kickoff_dates,
 )
 
 _FR_EN_MONTHS: dict[str, int] = {
@@ -178,6 +180,11 @@ class AsecCollector(BaseCollector):
                     detection=detection,
                     records=[*standings, *clubs],
                 )
+                self.apply_provenance_metadata(
+                    [*standings, *clubs],
+                    source_published_at=self.extract_source_published_at(rank_resp),
+                    last_verified_at=None,
+                )
                 bundle.standings.extend(standings)
                 bundle.clubs.extend(clubs)
 
@@ -192,12 +199,25 @@ class AsecCollector(BaseCollector):
                     errors_out=bundle.errors,
                 )
                 res_detection = _extract_active_asec_heading_season(res_resp.body)
+                if not res_detection.found_seasons and matches:
+                    inferred = infer_season_from_kickoff_dates(
+                        [m.kickoff_at for m in matches],
+                        season,
+                        source_tag="asec:kickoff_dates",
+                    )
+                    if inferred.found_seasons:
+                        res_detection = inferred
                 apply_page_season_verification(
                     bundle,
                     url=self.results_url,
                     requested_season=season,
                     detection=res_detection,
                     records=matches,
+                )
+                self.apply_provenance_metadata(
+                    matches,
+                    source_published_at=self.extract_source_published_at(res_resp),
+                    last_verified_at=None,
                 )
                 bundle.matches.extend(matches)
 
@@ -219,6 +239,11 @@ class AsecCollector(BaseCollector):
                     detection=team_detection,
                     records=players,
                 )
+                self.apply_provenance_metadata(
+                    players,
+                    source_published_at=self.extract_source_published_at(team_resp),
+                    last_verified_at=None,
+                )
                 bundle.players.extend(players)
 
         return bundle
@@ -238,6 +263,18 @@ class AsecCollector(BaseCollector):
             len(detection.found_seasons) == 1 and detection.detected_season == season
         )
         detected_season = detection.detected_season
+        rank_season_status = (
+            detection.verification_status
+            if detected_season == season
+            else ("conflicting" if detection.found_seasons else "unknown")
+        )
+        rank_season_prov = SeasonProvenance(
+            normalized_season=detected_season,
+            source=self.source_name,
+            evidence=(detection.evidence[0].get("source") if detection.evidence else "no_season_metadata"),
+            confidence=detection.confidence,
+            verification_status=rank_season_status,
+        ).to_dict()
 
         tables = [
             t
@@ -316,6 +353,8 @@ class AsecCollector(BaseCollector):
                     raw_snapshot_hash=snapshot_hash,
                     season_verified=season_verified,
                     detected_season=detected_season,
+                    season_status=rank_season_status,
+                    season_provenance=rank_season_prov,
                 )
             )
 
@@ -337,6 +376,8 @@ class AsecCollector(BaseCollector):
                     raw_snapshot_hash=snapshot_hash,
                     season_verified=season_verified,
                     detected_season=detected_season,
+                    season_status=rank_season_status,
+                    season_provenance=rank_season_prov,
                 )
             )
 
@@ -365,7 +406,19 @@ class AsecCollector(BaseCollector):
         matches: list[MatchRecord] = []
         seen_keys: set[str] = set()
 
-        for card in doc.find_all("div", class_="card"):
+        result_cards = doc.find_all("div", class_="card")
+        if not result_cards and errors_out is not None:
+            errors_out.append(
+                ErrorLogRecord(
+                    source=self.source_name,
+                    url=url,
+                    stage="parse",
+                    error_type="ResultsCardsMissing",
+                    error_message="No result card containers found on asec.ci/season/results",
+                )
+            )
+
+        for card in result_cards:
             hdr = card.find(class_="card-header")
             if not hdr:
                 continue
@@ -412,12 +465,15 @@ class AsecCollector(BaseCollector):
             home_score = parse_optional_int(score_boxes[0].get_text()) if len(score_boxes) >= 2 else None
             away_score = parse_optional_int(score_boxes[1].get_text()) if len(score_boxes) >= 2 else None
 
+            kickoff_time_label: str | None = None
             if home_score is not None and away_score is not None:
                 status = "finished"
             else:
                 body_text = body.get_text()
-                if re.search(r"\b\d{1,2}[:h]\d{2}\b", body_text, re.IGNORECASE):
+                m_time = re.search(r"\b(\d{1,2})[:h](\d{2})\b", body_text, re.IGNORECASE)
+                if m_time:
                     status = "scheduled"
+                    kickoff_time_label = f"{int(m_time.group(1)):02d}:{m_time.group(2)}"
                 else:
                     status = "unknown"
 
@@ -450,6 +506,7 @@ class AsecCollector(BaseCollector):
                     away_club_slug=away_slug,
                     away_club_name=away_name,
                     kickoff_at=kickoff_at,
+                    kickoff_time_label=kickoff_time_label,
                     status=status,
                     home_score=home_score,
                     away_score=away_score,
@@ -460,8 +517,43 @@ class AsecCollector(BaseCollector):
                     raw_snapshot_hash=snapshot_hash,
                     season_verified=season_verified,
                     detected_season=detected_season,
+                    season_status=detection.verification_status if detected_season == season else ("conflicting" if detection.found_seasons else "unknown"),
                 )
             )
+
+        if not detection.found_seasons and matches:
+            inferred = infer_season_from_kickoff_dates(
+                [m.kickoff_at for m in matches],
+                season,
+                source_tag="asec:kickoff_dates",
+            )
+            if inferred.verification_status == "inferred":
+                prov = SeasonProvenance(
+                    normalized_season=inferred.detected_season,
+                    source=self.source_name,
+                    evidence=inferred.evidence[0].get("text") if inferred.evidence else "asec:kickoff_dates",
+                    confidence=inferred.confidence,
+                    verification_status="inferred",
+                ).to_dict()
+                for m in matches:
+                    m.detected_season = inferred.detected_season
+                    m.season_status = "inferred"
+                    m.season_verified = False
+                    m.season_provenance = prov
+            elif inferred.verification_status == "conflicting":
+                prov = SeasonProvenance(
+                    normalized_season=inferred.detected_season,
+                    source=self.source_name,
+                    evidence=inferred.evidence[0].get("text") if inferred.evidence else "asec:kickoff_dates",
+                    confidence=inferred.confidence,
+                    verification_status="conflicting",
+                ).to_dict()
+                for m in matches:
+                    m.detected_season = inferred.detected_season
+                    m.season_status = "conflicting"
+                    m.season_verified = False
+                    m.season_provenance = prov
+                    m.validation_status = ValidationStatus.REJECTED
 
         return matches
 
@@ -535,6 +627,22 @@ class AsecCollector(BaseCollector):
                     raw_snapshot_hash=snapshot_hash,
                     season_verified=season_verified,
                     detected_season=detected_season,
+                    season_status=(
+                        detection.verification_status
+                        if detected_season == season
+                        else ("conflicting" if detection.found_seasons else "unknown")
+                    ),
+                    season_provenance=SeasonProvenance(
+                        normalized_season=detected_season,
+                        source=self.source_name,
+                        evidence=(detection.evidence[0].get("source") if detection.evidence else "no_season_metadata"),
+                        confidence=detection.confidence,
+                        verification_status=(
+                            detection.verification_status
+                            if detected_season == season
+                            else ("conflicting" if detection.found_seasons else "unknown")
+                        ),
+                    ).to_dict(),
                 )
             )
 

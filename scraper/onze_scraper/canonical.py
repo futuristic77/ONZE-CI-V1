@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 import hashlib
 import json
@@ -10,7 +12,7 @@ import re
 import unicodedata
 import urllib.error
 import urllib.request
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Iterator, Sequence
 
 # Canonical Ligue 1 club mapping aligned with ONZE CI slugs & real live 10NAMIC / AFAD labels.
 CANONICAL_CLUBS: dict[str, dict[str, str]] = {
@@ -477,14 +479,35 @@ def build_runtime_alias_registry(
     return DynamicAliasRegistry(dynamic_rules=dynamic_rules, pending_keys=pending_keys)
 
 
+_ACTIVE_ALIAS_REGISTRY: ContextVar[DynamicAliasRegistry | None] = ContextVar(
+    "onze_active_alias_registry", default=None
+)
+
+
+def get_active_alias_registry() -> DynamicAliasRegistry | None:
+    """Return the scoped runtime DynamicAliasRegistry active for the current pipeline run, if any."""
+    return _ACTIVE_ALIAS_REGISTRY.get()
+
+
+@contextmanager
+def active_alias_registry(registry: DynamicAliasRegistry) -> Iterator[DynamicAliasRegistry]:
+    """Scope a DynamicAliasRegistry for all collectors calling `normalize_club_name(...)`."""
+    token = _ACTIVE_ALIAS_REGISTRY.set(registry)
+    try:
+        yield registry
+    finally:
+        _ACTIVE_ALIAS_REGISTRY.reset(token)
+
+
 def normalize_club_name(
     raw_name: str,
     *,
     registry: DynamicAliasRegistry | None = None,
 ) -> tuple[str, str]:
     """Return `(canonical_slug, canonical_name)` preserving raw name and any legitimate numbers."""
-    if registry is not None:
-        resolved = registry.resolve(raw_name)
+    effective_registry = registry if registry is not None else _ACTIVE_ALIAS_REGISTRY.get()
+    if effective_registry is not None:
+        resolved = effective_registry.resolve(raw_name)
         return resolved.canonical_slug, resolved.canonical_name
     cleaned = re.sub(r"\s+", " ", raw_name).strip()
     key = strip_accents_and_punct(cleaned)

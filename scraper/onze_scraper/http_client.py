@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import codecs
 import os
 import random
+import re
 import ssl
 import time
 import urllib.error
@@ -11,9 +13,53 @@ import urllib.parse
 import urllib.request
 import urllib.robotparser
 from dataclasses import dataclass, field
-from typing import Callable, Protocol
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from typing import Callable, Mapping, Protocol
 
 from onze_scraper.contracts import ErrorLogRecord
+
+
+_CONTENT_TYPE_CHARSET_RE = re.compile(r"charset\s*=\s*['\"]?([a-zA-Z0-9._\-]+)['\"]?", re.IGNORECASE)
+_HTML_META_CHARSET_RE = re.compile(
+    rb"<meta[^>]+charset\s*=\s*['\"]?\s*([a-zA-Z0-9._\-]+)",
+    re.IGNORECASE,
+)
+
+
+def decode_response_bytes(raw_bytes: bytes, content_type: str | None = None) -> str:
+    """
+    Decode HTTP response bytes using explicit Content-Type charset or HTML <meta charset>,
+    falling back strictly to UTF-8, then Windows-1252/Latin-1 before lossy replacement.
+    """
+    candidates: list[str] = []
+    if content_type:
+        ct_match = _CONTENT_TYPE_CHARSET_RE.search(content_type)
+        if ct_match:
+            candidates.append(ct_match.group(1).strip())
+
+    head = raw_bytes[:4096]
+    meta_match = _HTML_META_CHARSET_RE.search(head)
+    if meta_match:
+        meta_charset = meta_match.group(1).decode("ascii", errors="ignore").strip()
+        if meta_charset and meta_charset.lower() not in {c.lower() for c in candidates}:
+            candidates.append(meta_charset)
+
+    for default_enc in ("utf-8-sig", "utf-8"):
+        if default_enc not in {c.lower() for c in candidates}:
+            candidates.append(default_enc)
+
+    for enc in candidates:
+        try:
+            codecs.lookup(enc)
+            return raw_bytes.decode(enc, errors="strict")
+        except (LookupError, UnicodeDecodeError):
+            continue
+
+    try:
+        return raw_bytes.decode("cp1252", errors="strict")
+    except UnicodeDecodeError:
+        return raw_bytes.decode("utf-8", errors="replace")
 
 
 @dataclass(slots=True)
@@ -23,6 +69,28 @@ class HttpResponse:
     body: str
     headers: dict[str, str] = field(default_factory=dict)
     content_type: str | None = None
+    attempts: int = 1
+    duration_ms: float = 0.0
+
+
+def extract_http_published_at(headers: Mapping[str, str] | None) -> str | None:
+    """Parse genuine Last-Modified HTTP header into UTC ISO-8601 when present; never fabricate."""
+    if not headers:
+        return None
+    raw_lm = None
+    for k, v in headers.items():
+        if str(k).lower() == "last-modified" and v:
+            raw_lm = str(v).strip()
+            break
+    if not raw_lm:
+        return None
+    try:
+        dt = parsedate_to_datetime(raw_lm)
+    except (TypeError, ValueError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 class DynamicRenderer(Protocol):
@@ -94,13 +162,14 @@ class RobotsPolicyChecker:
             return self._transport(robots_url, headers, self.timeout_seconds)
         req = urllib.request.Request(robots_url, headers=headers)
         with urllib.request.urlopen(req, timeout=self.timeout_seconds, context=self._ssl_ctx) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
+            content_type = resp.headers.get("Content-Type")
+            raw = decode_response_bytes(resp.read(), content_type)
             return HttpResponse(
                 url=robots_url,
                 status=resp.status,
                 body=raw,
                 headers={k.lower(): v for k, v in resp.headers.items()},
-                content_type=resp.headers.get("Content-Type"),
+                content_type=content_type,
             )
 
     def check_allowed(self, url: str) -> RobotsCheckResult:
@@ -272,14 +341,15 @@ class PoliteHttpClient:
     def _default_transport(self, url: str, headers: dict[str, str], timeout: float) -> HttpResponse:
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=timeout, context=self._ssl_ctx) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
+            content_type = resp.headers.get("Content-Type")
+            raw = decode_response_bytes(resp.read(), content_type)
             resp_headers = {k.lower(): v for k, v in resp.headers.items()}
             return HttpResponse(
                 url=url,
                 status=resp.status,
                 body=raw,
                 headers=resp_headers,
-                content_type=resp.headers.get("Content-Type"),
+                content_type=content_type,
             )
 
     def fetch(
@@ -332,6 +402,7 @@ class PoliteHttpClient:
             req_headers.update(headers)
 
         transport_fn = self._transport or self._default_transport
+        fetch_started = time.monotonic()
 
         for attempt in range(1, self.retry_config.max_attempts + 1):
             self.rate_limiter.wait_for_slot(url)
@@ -339,7 +410,10 @@ class PoliteHttpClient:
                 if use_dynamic_renderer:
                     if self._dynamic_renderer is None:
                         raise RuntimeError("Dynamic rendering requested but no Playwright renderer configured")
-                    return self._dynamic_renderer.render(url, self.user_agent)
+                    rendered = self._dynamic_renderer.render(url, self.user_agent)
+                    rendered.attempts = attempt
+                    rendered.duration_ms = round((time.monotonic() - fetch_started) * 1000.0, 1)
+                    return rendered
 
                 response = transport_fn(url, req_headers, self.timeout_seconds)
                 if response.status in self.retry_config.retryable_status_codes:
@@ -360,6 +434,8 @@ class PoliteHttpClient:
                             )
                         )
                     return None
+                response.attempts = attempt
+                response.duration_ms = round((time.monotonic() - fetch_started) * 1000.0, 1)
                 return response
             except urllib.error.HTTPError as exc:
                 is_retryable = exc.code in self.retry_config.retryable_status_codes

@@ -272,6 +272,8 @@ begin
 end;
 $$;
 
+revoke all on function public.prevent_admin_audit_mutation() from public, anon, authenticated;
+
 drop trigger if exists trg_admin_audit_logs_immutable on public.admin_audit_logs;
 create trigger trg_admin_audit_logs_immutable
   before update or delete on public.admin_audit_logs
@@ -806,7 +808,8 @@ begin
   ]
   loop
     execute format('alter table public.%I enable row level security', tbl);
-    execute format('revoke all on table public.%I from public, anon', tbl);
+    execute format('revoke all on table public.%I from public, anon, authenticated', tbl);
+    execute format('grant select on table public.%I to authenticated', tbl);
     execute format('grant all on table public.%I to service_role', tbl);
     execute format('grant select on table public.%I to authenticated', tbl);
     execute format('drop policy if exists service_role_all on public.%I', tbl);

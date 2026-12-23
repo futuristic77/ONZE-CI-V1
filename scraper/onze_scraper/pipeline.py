@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -18,11 +19,28 @@ from onze_scraper.collectors.api_football import ApiFootballControlCollector
 from onze_scraper.collectors.asec import AsecCollector
 from onze_scraper.collectors.club_sites import ClubSiteConfig, ClubSitesCollector
 from onze_scraper.collectors.tennamic import TennamicCollector
-from onze_scraper.contracts import ConcurrentPipelineRunError, SportsDataProvider, utc_now_iso
-from onze_scraper.editorial_decisions import APPROVED_EDITORIAL_DECISIONS, EditorialDecision
+from onze_scraper.contracts import (
+    CollectionBundle,
+    ConcurrentPipelineRunError,
+    ErrorLogRecord,
+    SourceCollectionOutcome,
+    SportsDataProvider,
+    ValidationStatus,
+    resolve_season_status,
+    utc_now_iso,
+)
+from onze_scraper.editorial_decisions import (
+    APPROVED_EDITORIAL_DECISIONS,
+    EditorialDecision,
+    load_active_editorial_decisions_from_postgrest,
+)
 from onze_scraper.env_loader import load_server_env
 from onze_scraper.http_client import PoliteHttpClient
 from onze_scraper.reconciliation import ReconciliationReport, reconcile_bundles
+from onze_scraper.scheduler import (
+    AdaptiveRefreshScheduler,
+    DEFAULT_CADENCE_POLICIES,
+)
 from onze_scraper.storage.supabase_staging import (
     LocalJsonStagingStorage,
     PersistResult,
@@ -107,39 +125,240 @@ class Ligue1IngestionPipeline:
         enable_run_lock: bool = True,
         lock_dir: str | Path | None = None,
         editorial_decisions: Sequence[EditorialDecision] | None = APPROVED_EDITORIAL_DECISIONS,
+        scheduler: AdaptiveRefreshScheduler | None = None,
     ) -> None:
         self.providers = providers
         self.storage = storage
         self.enable_run_lock = enable_run_lock
         self.lock_dir = lock_dir
         self.editorial_decisions = editorial_decisions
+        self.scheduler = scheduler
 
     def _resolve_lock_scope(self, season: str) -> str:
         if hasattr(self.storage, "lock_scope"):
             return str(self.storage.lock_scope(season))
         return compute_sha256(f"{type(self.storage).__name__}:{season}")
 
+    @staticmethod
+    def build_source_outcome(bundle: CollectionBundle, duration_ms: float) -> SourceCollectionOutcome:
+        all_records = [*bundle.clubs, *bundle.players, *bundle.matches, *bundle.standings]
+        records_count = len(all_records)
+        collected_count = records_count
+        rejected_count = sum(1 for r in all_records if r.validation_status == ValidationStatus.REJECTED)
+        normalized_count = sum(1 for r in all_records if r.validation_status != ValidationStatus.REJECTED)
+        unverified_count = sum(1 for r in all_records if not getattr(r, "season_verified", False))
+        verified_season_count = 0
+        inferred_season_count = 0
+        unknown_season_count = 0
+        conflicting_season_count = 0
+        for rec in all_records:
+            st = resolve_season_status(rec)
+            if st == "verified":
+                verified_season_count += 1
+            elif st == "inferred":
+                inferred_season_count += 1
+            elif st == "conflicting":
+                conflicting_season_count += 1
+            else:
+                unknown_season_count += 1
+
+        error_types = sorted({e.error_type for e in bundle.errors if e.error_type})
+        urls_attempted = sorted(
+            {
+                u
+                for u in (
+                    [s.url for s in bundle.snapshots]
+                    + [e.url for e in bundle.errors if e.url]
+                )
+                if u
+            }
+        )
+        http_status = bundle.snapshots[-1].http_status if bundle.snapshots else None
+        robots_blocked = any(
+            e.stage == "robots" or e.error_type.startswith("Robots")
+            for e in bundle.errors
+        )
+        robots_allowed: bool | None = False if robots_blocked else (True if bundle.snapshots else None)
+
+        has_http_or_net_error = any(
+            (e.stage in {"robots", "fetch"} and e.error_type != "ApiKeyNotConfigured")
+            or (e.error_type.startswith("HTTP") or e.error_type in {"URLError", "TimeoutError", "NetworkError"})
+            for e in bundle.errors
+        )
+        has_structure_missing = any(
+            e.error_type.endswith("Missing") or e.error_type in {"SquadNotFound", "CollectorException"}
+            for e in bundle.errors
+        )
+        has_parse_error = any(
+            e.stage == "parse"
+            and e.error_type not in {"SeasonUnverified", "SeasonInferredUnconfirmed", "SeasonMismatchQuarantine"}
+            for e in bundle.errors
+        )
+        has_collect_crash = any(e.stage == "collect" for e in bundle.errors)
+
+        if any(e.error_type == "ApiKeyNotConfigured" for e in bundle.errors) and records_count == 0:
+            status = "skipped"
+        elif (has_http_or_net_error or robots_blocked or has_collect_crash) and records_count == 0:
+            status = "inaccessible"
+        elif has_structure_missing and records_count == 0:
+            status = "unknown_structure"
+        elif has_parse_error and records_count == 0:
+            status = "parse_error"
+        elif (bundle.season_verification_status == "contradictory" or (records_count > 0 and rejected_count == records_count)):
+            status = "rejected"
+        elif records_count == 0:
+            status = "empty"
+        elif len(bundle.errors) > 0 or unverified_count > 0 or rejected_count > 0:
+            status = "partial"
+        else:
+            status = "success"
+
+        retry_count = 0
+        source_published_at: str | None = None
+        for snap in bundle.snapshots:
+            hdrs = snap.response_headers or {}
+            try:
+                attempts_val = int(hdrs.get("x-onze-attempts", 1))
+                if attempts_val > 1:
+                    retry_count += attempts_val - 1
+            except (TypeError, ValueError):
+                pass
+            if not source_published_at and hdrs.get("x-onze-source-published-at"):
+                source_published_at = str(hdrs.get("x-onze-source-published-at"))
+
+        freshness_status = "fresh" if status in {"success", "partial"} else ("unknown" if status == "skipped" else "stale")
+        stale_after_seconds = DEFAULT_CADENCE_POLICIES["results"].stale_after_seconds
+
+        return SourceCollectionOutcome(
+            source=bundle.source,
+            provider_mode=bundle.provider_mode,
+            status=status,
+            duration_ms=round(duration_ms, 1),
+            http_status=http_status,
+            robots_allowed=robots_allowed,
+            urls_attempted=urls_attempted,
+            snapshots_count=len(bundle.snapshots),
+            records_count=records_count,
+            collected_count=collected_count,
+            normalized_count=normalized_count,
+            rejected_count=rejected_count,
+            unverified_count=unverified_count,
+            verified_season_count=verified_season_count,
+            inferred_season_count=inferred_season_count,
+            unknown_season_count=unknown_season_count,
+            conflicting_season_count=conflicting_season_count,
+            errors_count=len(bundle.errors),
+            error_types=error_types,
+            season_verification_status=bundle.season_verification_status,
+            season_governance_status=bundle.season_governance_status,
+            retry_count=retry_count,
+            freshness_status=freshness_status,
+            source_published_at=source_published_at,
+            last_success_at=utc_now_iso() if status in {"success", "partial"} else None,
+            consecutive_failures=0 if status in {"success", "partial", "skipped"} else 1,
+            stale_after_seconds=stale_after_seconds,
+        )
+
+    def _collect_isolated(self, season: str) -> tuple[list[CollectionBundle], dict[str, float]]:
+        bundles: list[CollectionBundle] = []
+        durations: dict[str, float] = {}
+        for provider in self.providers:
+            t0 = time.monotonic()
+            try:
+                bundle = provider.collect(season)
+            except Exception as exc:
+                bundle = CollectionBundle(
+                    source=getattr(provider, "source_name", type(provider).__name__),
+                    season=season,
+                    provider_mode=getattr(provider, "provider_mode", "scraper"),
+                )
+                bundle.errors.append(
+                    ErrorLogRecord(
+                        source=bundle.source,
+                        stage="collect",
+                        error_type=f"Collector{type(exc).__name__}",
+                        error_message=f"Isolated collector exception in {type(provider).__name__}: {exc}",
+                        retryable=False,
+                    )
+                )
+            durations[bundle.source] = (time.monotonic() - t0) * 1000.0
+            bundles.append(bundle)
+        return bundles, durations
+
+    def _run_unlocked(self, season: str) -> tuple[ReconciliationReport, PersistResult]:
+        from onze_scraper.anomalies import detect_anomalies
+
+        bundles, durations = self._collect_isolated(season)
+        report = reconcile_bundles(
+            bundles,
+            auto_validate_uncontested=False,
+            editorial_decisions=self.editorial_decisions,
+        )
+        scheduler = self.scheduler or AdaptiveRefreshScheduler()
+        outcomes: dict[str, dict[str, Any]] = {}
+        for bundle in report.bundles:
+            outcome = self.build_source_outcome(bundle, durations.get(bundle.source, 0.0))
+            scope = "standings" if bundle.standings and not bundle.matches else ("players_stats" if bundle.players and not bundle.matches and not bundle.standings else "results")
+            if outcome.status in {"success", "partial"}:
+                st = scheduler.record_success(
+                    bundle.source,
+                    scope,
+                    records_count=outcome.records_count,
+                    http_status=outcome.http_status,
+                    duration_ms=outcome.duration_ms,
+                    freshness_status=outcome.freshness_status,
+                )
+            elif outcome.status != "skipped":
+                err_msg = "; ".join(e.error_type for e in bundle.errors[:3]) or outcome.status
+                st = scheduler.record_failure(
+                    bundle.source,
+                    scope,
+                    err_msg,
+                    http_status=outcome.http_status,
+                    duration_ms=outcome.duration_ms,
+                )
+            else:
+                st = scheduler.get_state(bundle.source, scope)
+            outcome.last_success_at = st.last_success_at
+            outcome.consecutive_failures = st.consecutive_failures
+            outcome.freshness_status = st.freshness_status
+            outcomes[bundle.source] = outcome.to_dict()
+        report.source_outcomes = outcomes
+        anomalies = detect_anomalies(report.bundles, report, requested_season=season)
+        report.anomalies_count = len(anomalies)
+        report.season_summary = {
+            "collected_count": sum(o.get("collected_count", 0) for o in outcomes.values()),
+            "normalized_count": sum(o.get("normalized_count", 0) for o in outcomes.values()),
+            "rejected_count": sum(o.get("rejected_count", 0) for o in outcomes.values()),
+            "verified": sum(o.get("verified_season_count", 0) for o in outcomes.values()),
+            "inferred": sum(o.get("inferred_season_count", 0) for o in outcomes.values()),
+            "unknown": sum(o.get("unknown_season_count", 0) for o in outcomes.values()),
+            "conflicting": sum(o.get("conflicting_season_count", 0) for o in outcomes.values()),
+        }
+        matchday_active = scheduler.is_matchday_window(
+            [m.kickoff_at for b in report.bundles for m in b.matches]
+        )
+        report.cadence_summary = scheduler.summarize_schedule(matchday_active=matchday_active)
+        report.alerts = list(report.cadence_summary.get("alerts", []))
+        fresh_counts = {"fresh": 0, "aging": 0, "stale": 0, "unknown": 0}
+        for o in outcomes.values():
+            f_st = str(o.get("freshness_status") or "unknown")
+            fresh_counts[f_st if f_st in fresh_counts else "unknown"] += 1
+        report.freshness_summary = {
+            "sources_by_freshness": fresh_counts,
+            "sources_total": len(outcomes),
+            "matchday_window_active": matchday_active,
+        }
+        persist_result = self.storage.persist_report(report, season)
+        return report, persist_result
+
     def run(self, season: str) -> tuple[ReconciliationReport, PersistResult]:
         if not self.enable_run_lock:
-            bundles = [provider.collect(season) for provider in self.providers]
-            report = reconcile_bundles(
-                bundles,
-                auto_validate_uncontested=False,
-                editorial_decisions=self.editorial_decisions,
-            )
-            persist_result = self.storage.persist_report(report, season)
-            return report, persist_result
+            return self._run_unlocked(season)
 
         scope = self._resolve_lock_scope(season)
         with PipelineRunLock(scope, season=season, lock_dir=self.lock_dir):
-            bundles = [provider.collect(season) for provider in self.providers]
-            report = reconcile_bundles(
-                bundles,
-                auto_validate_uncontested=False,
-                editorial_decisions=self.editorial_decisions,
-            )
-            persist_result = self.storage.persist_report(report, season)
-            return report, persist_result
+            return self._run_unlocked(season)
 
 
 def build_default_providers(
@@ -168,6 +387,25 @@ def build_default_providers(
     if include_api_football:
         providers.append(ApiFootballControlCollector(http_client=client))
     return providers
+
+
+def build_operational_free_providers(
+    *,
+    include_asec: bool = True,
+    include_extended_afad: bool = True,
+    afad_club_match_urls: list[str] | None = None,
+    club_configs: list[ClubSiteConfig] | None = None,
+    http_client: PoliteHttpClient | None = None,
+) -> list[SportsDataProvider]:
+    """Build the 0-FCFA free operational collector suite (10namic + AFAD extended + ASEC). API-Football strictly excluded."""
+    return build_default_providers(
+        include_api_football=False,
+        include_asec=include_asec,
+        include_extended_afad=include_extended_afad,
+        afad_club_match_urls=afad_club_match_urls,
+        club_configs=club_configs,
+        http_client=http_client,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -202,6 +440,21 @@ def main(argv: list[str] | None = None) -> int:
         "--alias-file",
         default=None,
         help="Optional path to local JSON file containing approved dynamic club aliases",
+    )
+    parser.add_argument(
+        "--prevalidate",
+        action="store_true",
+        help="Run dry-run prevalidation gate and attach simulation eligibility summary",
+    )
+    parser.add_argument(
+        "--operational",
+        action="store_true",
+        help="Enable full 0-FCFA free operational collector suite (10namic + extended AFAD + ASEC; excludes API-Football)",
+    )
+    parser.add_argument(
+        "--scheduler-state-file",
+        default="scraper/.staging-dry-run/scheduler_state.json",
+        help="Optional local JSON state file for adaptive refresh cadence and failure tracking",
     )
     args = parser.parse_args(argv)
 
@@ -271,29 +524,67 @@ def main(argv: list[str] | None = None) -> int:
 
     from onze_scraper.anomalies import detect_anomalies
     from onze_scraper.canonical import (
+        active_alias_registry,
         build_runtime_alias_registry,
         load_approved_aliases_from_json,
         load_approved_aliases_from_server,
     )
 
     dynamic_rules = ()
+    alias_load_warning: str | None = None
     if args.alias_file:
-        dynamic_rules = load_approved_aliases_from_json(args.alias_file)
+        alias_path = Path(args.alias_file)
+        if not alias_path.exists():
+            alias_load_warning = f"Alias file not found: {alias_path.name}"
+        else:
+            try:
+                dynamic_rules = load_approved_aliases_from_json(alias_path)
+            except Exception as exc:
+                alias_load_warning = f"Failed to load alias file ({type(exc).__name__})."
+                dynamic_rules = ()
     elif os.environ.get("ONZE_APPROVED_ALIASES_URL"):
         try:
             dynamic_rules = load_approved_aliases_from_server(
                 os.environ["ONZE_APPROVED_ALIASES_URL"],
                 collector_token=os.environ.get("ONZE_INTERNAL_COLLECTOR_TOKEN"),
             )
-        except Exception:
+        except Exception as exc:
+            alias_load_warning = f"Failed to fetch approved aliases from server ({type(exc).__name__})."
             dynamic_rules = ()
     alias_registry = build_runtime_alias_registry(dynamic_rules)
 
-    providers = build_default_providers(include_api_football=args.include_api_football)
+    providers = (
+        build_operational_free_providers()
+        if args.operational
+        else build_default_providers(include_api_football=args.include_api_football)
+    )
 
-    pipeline = Ligue1IngestionPipeline(providers=providers, storage=storage)
+    editorial_decisions: Sequence[EditorialDecision] = APPROVED_EDITORIAL_DECISIONS
+    if args.write:
+        st_url = os.environ.get("STAGING_SUPABASE_URL") or ""
+        st_key = os.environ.get("STAGING_SUPABASE_SERVICE_ROLE_KEY") or ""
+        if st_url and st_key:
+            try:
+                editorial_decisions = load_active_editorial_decisions_from_postgrest(
+                    st_url,
+                    st_key,
+                    season=args.season,
+                )
+            except Exception:
+                editorial_decisions = APPROVED_EDITORIAL_DECISIONS
+
+    scheduler = AdaptiveRefreshScheduler(
+        state_file=args.scheduler_state_file if args.scheduler_state_file else None
+    )
+    pipeline = Ligue1IngestionPipeline(
+        providers=providers,
+        storage=storage,
+        editorial_decisions=editorial_decisions,
+        scheduler=scheduler,
+    )
     try:
-        report, persist = pipeline.run(args.season)
+        with active_alias_registry(alias_registry):
+            report, persist = pipeline.run(args.season)
     except ConcurrentPipelineRunError as exc:
         print(json.dumps({"error": str(exc), "error_type": "ConcurrentPipelineRunError"}), file=sys.stderr)
         return 3
@@ -312,6 +603,7 @@ def main(argv: list[str] | None = None) -> int:
         "run_status": persist.run_status,
         "run_status_confirmed": persist.run_status_confirmed,
         "dynamic_aliases_loaded": len(dynamic_rules),
+        "alias_load_warning": alias_load_warning,
         "snapshots_saved": persist.snapshots_saved,
         "staging_records_saved": persist.staging_records_saved,
         "staging_records_unchanged_skipped": persist.staging_records_unchanged_skipped,
@@ -327,6 +619,11 @@ def main(argv: list[str] | None = None) -> int:
         "divergent_records": report.divergent_count,
         "pending_review_records": report.pending_review_count,
         "errors_logged": sum(len(b.errors) for b in report.bundles),
+        "season_summary": report.season_summary,
+        "source_outcomes": report.source_outcomes,
+        "freshness_summary": report.freshness_summary,
+        "cadence_summary": report.cadence_summary,
+        "alerts": report.alerts,
         "storage_errors": len(persist.storage_errors),
         "storage_error_summaries": [
             {
@@ -338,6 +635,17 @@ def main(argv: list[str] | None = None) -> int:
             for err in persist.storage_errors
         ],
     }
+    if args.prevalidate:
+        from onze_scraper.prevalidation import evaluate_bundle_prevalidation
+
+        preval = evaluate_bundle_prevalidation(
+            report,
+            anomalies=anomalies,
+            registry=alias_registry,
+        )
+        summary["prevalidation"] = preval.to_dict()
+        summary["real_publication_executed"] = False
+
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     if persist.storage_errors or not persist.run_status_confirmed:
         return 1

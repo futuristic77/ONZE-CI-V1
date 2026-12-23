@@ -1,0 +1,665 @@
+{
+  "schema_version": "onze_ci.prepublication_manifest.v1",
+  "generated_at": "2026-12-22T17:04:41Z",
+  "season": "2026-2027",
+  "environment": "staging_readonly",
+  "target_project_ref": "rolpapzbszmfdhrfqkfy",
+  "real_publication_executed": false,
+  "deterministic_checksum_sha256": "e9bd0d34d35d860d1edafa0c1a7087d910b4ec3d11e4c6bef7b0723918eb8670",
+  "candidate_perimeter": {
+    "raw_observations_count": 159,
+    "canonical_entities_evaluated": 139,
+    "by_entity_type": {
+      "club": 16,
+      "match": 80,
+      "player": 27,
+      "standing": 16
+    },
+    "canonical_clubs_count": 21
+  },
+  "provenance_summary": {
+    "by_source": {
+      "10namic": 111,
+      "afad": 28
+    },
+    "editorial_decisions_active": 0,
+    "editorial_decisions_superseded": 0
+  },
+  "lifecycle_counts": {
+    "collected_observations": 159,
+    "canonical_evaluated": 139,
+    "normalized": 118,
+    "validated": 5,
+    "pending": 113,
+    "divergent": 0,
+    "rejected": 21,
+    "editorial_arbitrated": 0,
+    "publish_eligible": 5,
+    "blocked": 134,
+    "by_stage": {
+      "publish_eligible": 5,
+      "reconciled_pending": 113,
+      "rejected_quarantined": 21
+    }
+  },
+  "season_status_counts": {
+    "verified": 118,
+    "inferred": 0,
+    "unknown": 0,
+    "conflicting": 21
+  },
+  "blocking_reasons_summary": [
+    {
+      "code": "NOT_VALIDATED_PENDING",
+      "label_fr": "Validation éditoriale humaine requise",
+      "count": 113,
+      "entity_types": [
+        "club",
+        "match",
+        "player",
+        "standing"
+      ]
+    },
+    {
+      "code": "REJECTED_STATUS",
+      "label_fr": "Statut rejeté",
+      "count": 21,
+      "entity_types": [
+        "player"
+      ]
+    },
+    {
+      "code": "QUARANTINED_RECORD",
+      "label_fr": "Enregistrement en quarantaine",
+      "count": 21,
+      "entity_types": [
+        "player"
+      ]
+    },
+    {
+      "code": "SEASON_CONFLICTING",
+      "label_fr": "Saison contradictoire",
+      "count": 21,
+      "entity_types": [
+        "player"
+      ]
+    },
+    {
+      "code": "PENDING_CLUB_ALIAS",
+      "label_fr": "Alias de club en attente de validation humaine",
+      "count": 12,
+      "entity_types": [
+        "club",
+        "match",
+        "standing"
+      ]
+    }
+  ],
+  "open_anomalies": {
+    "pending_review_count": 0,
+    "total_count": 0,
+    "pending_aliases_count": 1
+  },
+  "required_human_arbitrations_preview": [
+    {
+      "canonical_id": "club:2026-2027:afad-plateau",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:asec-mimosas",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:bouake-fc",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:co-korhogo",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:es-agboville",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:fc-mouna",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:fc-san-pedro",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:isca",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:ofc-adiake",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:soa",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:sol-fc",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:stade-abidjan",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:stella-club",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:us-tchologo",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:yamoussoukro-fc",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "club:2026-2027:zoman-fc",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:es-agboville-vs-soa",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:fc-san-pedro-vs-co-korhogo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:isca-vs-ofc-adiake",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:sol-fc-vs-asec-mimosas",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:stade-abidjan-vs-afad-plateau",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:stella-club-vs-fc-mouna",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:yamoussoukro-fc-vs-us-tchologo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:zoman-fc-vs-bouake-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j1:bouake-fc-vs-afad-plateau",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j1:co-korhogo-vs-es-agboville",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j1:fc-san-pedro-vs-zoman-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j1:ofc-adiake-vs-sol-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j1:soa-vs-stella-club",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j1:stade-abidjan-vs-fc-mouna",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j1:us-tchologo-vs-isca",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j2:afad-plateau-vs-soa",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j2:es-agboville-vs-ofc-adiake",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j2:fc-mouna-vs-yamoussoukro-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j2:isca-vs-bouake-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j2:sol-fc-vs-stade-abidjan",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j2:us-tchologo-vs-fc-san-pedro",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j2:zoman-fc-vs-co-korhogo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:asec-mimosas-vs-afad-plateau",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:bouake-fc-vs-fc-san-pedro",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:co-korhogo-vs-us-tchologo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:fc-mouna-vs-sol-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:ofc-adiake-vs-zoman-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:soa-vs-isca",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:stade-abidjan-vs-es-agboville",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:stella-club-vs-yamoussoukro-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j4:asec-mimosas-vs-isca",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j4:bouake-fc-vs-co-korhogo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j4:es-agboville-vs-fc-mouna",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    },
+    {
+      "canonical_id": "match:2026-2027:j4:fc-san-pedro-vs-soa",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "blocking_reasons": [
+        "NOT_VALIDATED_PENDING"
+      ]
+    }
+  ],
+  "eligible_candidate_ids": [
+    "match:2026-2027:j1:yamoussoukro-fc-vs-asec-mimosas",
+    "match:2026-2027:j2:asec-mimosas-vs-stella-club",
+    "standing:2026-2027:es-agboville",
+    "standing:2026-2027:isca",
+    "standing:2026-2027:stade-abidjan"
+  ],
+  "invariants": {
+    "canonical_clubs_21": true,
+    "sol_fc_proposed_alias_preserved": true,
+    "j2_validated_0_0": true,
+    "j5_pending_1_1": true,
+    "zero_production_contact": true,
+    "real_publication_executed": false,
+    "api_football_excluded": true
+  },
+  "checks": [
+    {
+      "id": "no_production_target",
+      "passed": true,
+      "detail": "Cible isolée 'rolpapzbszmfdhrfqkfy', Production 'nbstkcvovldxjqddvrvn' exclue."
+    },
+    {
+      "id": "no_real_publication",
+      "passed": true,
+      "detail": "Exécution en mode simulation/manifeste uniquement (real_publication_executed=false)."
+    },
+    {
+      "id": "zero_rejected_in_eligible",
+      "passed": true,
+      "detail": "Aucun enregistrement rejeté ou en quarantaine parmi les candidats éligibles."
+    },
+    {
+      "id": "zero_unverified_season_in_eligible",
+      "passed": true,
+      "detail": "Tous les candidats éligibles possèdent season_status='verified'."
+    },
+    {
+      "id": "zero_open_discrepancies_in_eligible",
+      "passed": true,
+      "detail": "Aucune divergence ouverte parmi les candidats éligibles."
+    },
+    {
+      "id": "phase317_invariants_intact",
+      "passed": true,
+      "detail": "Invariants J2 (0–0 validé) et J5 (1–1 en attente) respectés."
+    }
+  ],
+  "final_summary": {
+    "all_checks_passed": true,
+    "eligible_count": 5,
+    "blocked_count": 134,
+    "ready_for_controlled_publication": true,
+    "simulation_only": true
+  }
+}

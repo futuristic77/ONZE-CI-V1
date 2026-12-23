@@ -5,6 +5,46 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vite'
 
+// Propagate ONLY the verified public STAGING URL and sb_publishable_* key into Vite's
+// NEXT_PUBLIC_STAGING_* env when unset in the runtime. Never exposes sb_secret_*, service_role,
+// PG DSN, or Production values, and never modifies the public Production client vars.
+const _stagingUrl = (process.env.STAGING_SUPABASE_URL ?? '').trim().replace(/\/+$/, '')
+const _stagingPubKey = (process.env.STAGING_SUPABASE_PUBLISHABLE_KEY ?? '').trim()
+const _prodUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '')
+if (
+  !process.env.NEXT_PUBLIC_STAGING_SUPABASE_URL &&
+  _stagingUrl === 'https://rolpapzbszmfdhrfqkfy.supabase.co' &&
+  _stagingUrl !== _prodUrl
+) {
+  process.env.NEXT_PUBLIC_STAGING_SUPABASE_URL = _stagingUrl
+}
+if (
+  !process.env.NEXT_PUBLIC_STAGING_SUPABASE_PUBLISHABLE_KEY &&
+  _stagingPubKey.startsWith('sb_publishable_')
+) {
+  process.env.NEXT_PUBLIC_STAGING_SUPABASE_PUBLISHABLE_KEY = _stagingPubKey
+}
+
+const _stagingPgDsn = (process.env.STAGING_PG_DSN ?? '').trim()
+const _collectorToken = (process.env.ONZE_INTERNAL_COLLECTOR_TOKEN ?? '').trim()
+const _weakCollector = new Set(['changeme', 'demo', 'example', 'test', 'token', 'secret', 'onze-ci'])
+if (
+  _stagingUrl === 'https://rolpapzbszmfdhrfqkfy.supabase.co' &&
+  _stagingUrl !== _prodUrl &&
+  _stagingPubKey.startsWith('sb_publishable_') &&
+  _stagingPgDsn.includes('rolpapzbszmfdhrfqkfy') &&
+  !_stagingPgDsn.includes('nbstkcvovldxjqddvrvn') &&
+  _collectorToken.length >= 16 &&
+  !_weakCollector.has(_collectorToken.toLowerCase())
+) {
+  if (!process.env.ONZE_ADMIN_STORAGE_MODE) {
+    process.env.ONZE_ADMIN_STORAGE_MODE = 'staging'
+  }
+  if (!process.env.ONZE_ADMIN_USE_ATOMIC_RPCS) {
+    process.env.ONZE_ADMIN_USE_ATOMIC_RPCS = '1'
+  }
+}
+
 export default defineConfig({
   plugins: [
     tanstackStart(),

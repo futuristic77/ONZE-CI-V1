@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import type { AdminPlayerGovernanceItem } from '../lib/admin-types.ts'
 import { adaptValidatedGovernancePlayer, DEFAULT_SEASON, type PublicPlayerRecord } from '../lib/player-analytics.ts'
-import { createGovernanceRepository } from '../lib/server/repositories/index.ts'
+import { createGovernanceRepository, resolveActivatedStagingRuntimeEnv } from '../lib/server/admin-governance.ts'
 
 function sanitizePublicPlayer(player: PublicPlayerRecord): PublicPlayerRecord {
   // Ne jamais exposer publiquement d'e-mail ou d'identifiant interne d'administrateur.
@@ -27,7 +27,8 @@ export async function handlePublicPlayersGet(
   const requestedSeason = url.searchParams.get('season')?.trim() || ''
 
   try {
-    const repo = createGovernanceRepository(sourceEnv)
+    const effectiveEnv = resolveActivatedStagingRuntimeEnv(sourceEnv)
+    const repo = createGovernanceRepository(effectiveEnv)
     const store = await repo.loadStore()
 
     // Filtrage strict : seuls les joueurs avec appartenance club + saison + statut 'validated' sont exposés.
@@ -55,7 +56,7 @@ export async function handlePublicPlayersGet(
         validatedCount: validatedPlayers.length,
         players: validatedPlayers,
         provenance: {
-          mode: repo.getStorageInfo().environmentMode,
+          mode: repo.environmentMode,
           quarantinedExcluded: true,
           note: 'Seuls les joueurs validés éditorialement avec vérification club et saison sont publiés.',
         },

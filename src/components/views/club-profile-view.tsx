@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, ArrowRight, Building2, Calendar, Shield, Trophy, Tv, UserCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { DataStatusNotice } from '@/components/data-status-notice'
 import {
   ClubCrestBadge,
   MiniBars,
@@ -57,6 +58,12 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
 
   return (
     <div className="page-shell" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <DataStatusNotice
+        status="demo"
+        sectionLabel={`Fiche club · ${club.name}`}
+        detail="Données vitrine de démonstration ; les effectifs collectés depuis les sites officiels de clubs suivent le cycle de validation STAGING."
+        compact
+      />
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
         <Link to="/clubs" className="btn-outline-clean" style={{ minHeight: 32, padding: '0 12px', fontSize: 11.5 }}>
           <ArrowLeft size={14} />

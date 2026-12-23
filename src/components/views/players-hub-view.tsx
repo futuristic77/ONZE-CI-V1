@@ -15,6 +15,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { DataStatusNotice } from '@/components/data-status-notice'
 import { ClubCrestBadge } from '@/components/onze-visuals'
 import { PlayerPortraitWithRating } from '@/components/player-rating-lockup'
 import { CLUBS } from '@/lib/onze-data'
@@ -651,23 +652,17 @@ export function PlayersHubView({ initialTab = 'overview' }: { initialTab?: Playe
 
         {/* Bandeau de transparence sur la provenance des données */}
         {sourceMode === 'demo' ? (
-          <div className="onze-provenance-banner is-demo" role="note">
-            <AlertCircle size={15} className="shrink-0" />
-            <span>
-              <strong>Jeu de données de test ONZE CI ({demoPlayers.length} joueurs illustratifs) :</strong> ces fiches
-              permettent de consulter et tester l&apos;ensemble des classements et du modèle de note générale pondéré ;
-              elles ne constituent pas des statistiques officielles collectées. Basculez sur « Données validées » pour
-              n&apos;afficher que les fiches certifiées issues de la collecte.
-            </span>
-          </div>
+          <DataStatusNotice
+            status="demo"
+            sectionLabel={`Hub Joueurs · ${demoPlayers.length} fiches`}
+            detail="Ces fiches permettent d'explorer les classements (buteurs, passeurs, gardiens) et la note générale pondérée ; elles restent strictement séparées des statistiques officielles."
+          />
         ) : (
-          <div className="onze-provenance-banner is-validated" role="note">
-            <Shield size={15} className="shrink-0" />
-            <span>
-              <strong>Données validées ONZE CI :</strong> seuls les joueurs vérifiés (club + saison confirmés) sont publiés.
-              Les statistiques ou notes absentes des sources sont explicitement indiquées comme indisponibles.
-            </span>
-          </div>
+          <DataStatusNotice
+            status="official_verified"
+            sectionLabel={`Hub Joueurs · ${validatedPlayers.length} fiche(s) validée(s)`}
+            detail="Seuls les joueurs vérifiés (club + saison confirmés) sont publiés. Les statistiques ou notes absentes des sources sont indiquées « Donnée indisponible »."
+          />
         )}
       </section>
 

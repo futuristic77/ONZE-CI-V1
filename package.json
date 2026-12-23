@@ -8,7 +8,7 @@
     "build": "vite build",
     "start": "node .output/server/index.mjs",
     "typecheck": "tsc --noEmit",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit && node scripts/lint-security-boundaries.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

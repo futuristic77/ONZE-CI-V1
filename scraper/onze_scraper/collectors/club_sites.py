@@ -92,6 +92,11 @@ class ClubSitesCollector(BaseCollector):
                 detection=detection,
                 records=batch,
             )
+            self.apply_provenance_metadata(
+                batch,
+                source_published_at=self.extract_source_published_at(resp),
+                last_verified_at=None,
+            )
             if club_record is not None:
                 bundle.clubs.append(club_record)
             bundle.players.extend(players)

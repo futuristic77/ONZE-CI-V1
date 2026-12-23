@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import ssl
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 from onze_scraper.canonical import compute_payload_hash, make_discrepancy_dedupe_key
 from onze_scraper.contracts import (
@@ -96,6 +99,7 @@ class EditorialDecision:
     reason: str = ""
     evidence_urls: tuple[str, ...] = ()
     provenance_notes: dict[str, Any] = field(default_factory=dict)
+    source_expected_values: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 # Phase 3.14B & Phase 3.16B explicitly authorized editorial decisions ONLY.
@@ -545,7 +549,12 @@ def _matches_decision(rec: StandingRecord | MatchRecord, dec: EditorialDecision)
             return False
         if dec.expected_points is not None and rec.points != dec.expected_points:
             return False
-    for field_name, expected_val in dec.expected_raw_values.items():
+    expected_map = (
+        dec.source_expected_values.get(rec.source)
+        if dec.source_expected_values and rec.source in dec.source_expected_values
+        else dec.expected_raw_values
+    )
+    for field_name, expected_val in expected_map.items():
         if getattr(rec, field_name, None) != expected_val:
             return False
     return True
@@ -571,6 +580,8 @@ def apply_editorial_decisions(
                 initial_snapshot = {k: getattr(st, k, None) for k in dec.retained_values}
                 for field_name, val in dec.retained_values.items():
                     setattr(st, field_name, val)
+                if dec.retained_values.get("season_verified") is True:
+                    st.season_status = "verified"
                 if dec.set_validated:
                     st.validation_status = ValidationStatus.VALIDATED
                     st.quarantine_reason = None
@@ -617,6 +628,8 @@ def apply_editorial_decisions(
                 }
                 for field_name, val in dec.retained_values.items():
                     setattr(m, field_name, val)
+                if dec.retained_values.get("season_verified") is True:
+                    m.season_status = "verified"
                 if dec.set_validated:
                     m.validation_status = ValidationStatus.VALIDATED
                     m.quarantine_reason = None
@@ -787,4 +800,125 @@ def export_editorial_registry_snapshot() -> dict[str, Any]:
             for lk in APPROVED_DISCREPANCY_LOCKS
         ],
     }
+
+
+def load_active_editorial_decisions_from_postgrest(
+    supabase_url: str,
+    service_role_key: str,
+    *,
+    season: str = "2026-2027",
+    timeout: float = 8.0,
+    transport: Callable[[str, dict[str, str], float], tuple[int, str]] | None = None,
+) -> tuple[EditorialDecision, ...]:
+    """
+    Fetch active human editorial decisions from `admin_editorial_decisions` in STAGING
+    and merge safely with `APPROVED_EDITORIAL_DECISIONS` so human arbitrations survive re-scrapes.
+    """
+    base = supabase_url.strip().rstrip("/")
+    if not base.startswith("https://") and not base.startswith("http://127.0.0.1"):
+        raise ValueError(f"Refusing non-HTTPS Supabase URL for editorial decisions: {base}")
+
+    q = urllib.parse.urlencode(
+        {
+            "select": (
+                "decision_id,season,entity_type,dedupe_key,target_sources,"
+                "expected_raw_values,retained_values,set_validated,decided_by,"
+                "decided_at,justification,evidence_urls,provenance_notes"
+            ),
+            "season": f"eq.{season}",
+            "is_active": "eq.true",
+            "order": "decided_at.desc",
+        }
+    )
+    url = f"{base}/rest/v1/admin_editorial_decisions?{q}"
+    headers = {
+        "apikey": service_role_key.strip(),
+        "Authorization": f"Bearer {service_role_key.strip()}",
+        "Accept": "application/json",
+    }
+    if transport is not None:
+        status, body = transport(url, headers, timeout)
+    else:
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as resp:
+            status = getattr(resp, "status", 200)
+            body = resp.read().decode("utf-8")
+
+    if status != 200:
+        raise RuntimeError(f"admin_editorial_decisions fetch returned HTTP {status}")
+
+    rows = json.loads(body or "[]")
+    if not isinstance(rows, list):
+        raise RuntimeError("Invalid admin_editorial_decisions payload structure")
+
+    dynamic: list[EditorialDecision] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        decision_id = str(row.get("decision_id") or "").strip()
+        dedupe_key = str(row.get("dedupe_key") or "").strip()
+        entity_type = str(row.get("entity_type") or "match").strip()
+        if not decision_id or not dedupe_key or entity_type not in {"match", "standing"}:
+            continue
+        raw_sources = row.get("target_sources") or []
+        target_sources = tuple(str(s) for s in raw_sources if s) if isinstance(raw_sources, list) else ()
+        raw_ev = row.get("evidence_urls") or []
+        evidence_urls = tuple(str(u) for u in raw_ev if u) if isinstance(raw_ev, list) else ()
+        expected_raw = row.get("expected_raw_values")
+        normalized_expected: dict[str, Any] = {}
+        if isinstance(expected_raw, dict):
+            key_map = {
+                "homeScore": "home_score",
+                "awayScore": "away_score",
+                "matchday": "matchday",
+                "status": "status",
+            }
+            for k, v in expected_raw.items():
+                if k == "validationStatus":
+                    continue
+                normalized_expected[key_map.get(k, k)] = v
+        retained_raw = row.get("retained_values")
+        prov_raw = row.get("provenance_notes")
+        source_expected: dict[str, dict[str, Any]] = {}
+        if isinstance(prov_raw, dict) and isinstance(prov_raw.get("source_observations"), list):
+            for obs in prov_raw["source_observations"]:
+                if not isinstance(obs, dict):
+                    continue
+                src_name = str(obs.get("source") or "").strip()
+                if not src_name:
+                    continue
+                expected_for_src: dict[str, Any] = {}
+                if "status" in obs:
+                    expected_for_src["status"] = obs["status"]
+                if "home_score" in obs:
+                    expected_for_src["home_score"] = obs["home_score"]
+                elif "homeScore" in obs:
+                    expected_for_src["home_score"] = obs["homeScore"]
+                if "away_score" in obs:
+                    expected_for_src["away_score"] = obs["away_score"]
+                elif "awayScore" in obs:
+                    expected_for_src["away_score"] = obs["awayScore"]
+                if expected_for_src:
+                    source_expected[src_name] = expected_for_src
+        dynamic.append(
+            EditorialDecision(
+                decision_id=decision_id,
+                season=str(row.get("season") or season),
+                entity_type=entity_type,
+                dedupe_key=dedupe_key,
+                target_sources=target_sources,
+                expected_raw_values=normalized_expected,
+                retained_values=retained_raw if isinstance(retained_raw, dict) else {},
+                set_validated=bool(row.get("set_validated", True)),
+                approved_by=str(row.get("decided_by") or "admin:staging"),
+                approved_at=str(row.get("decided_at") or ""),
+                dossier_ref="admin_editorial_decisions",
+                reason=str(row.get("justification") or ""),
+                evidence_urls=evidence_urls,
+                provenance_notes=prov_raw if isinstance(prov_raw, dict) else {},
+                source_expected_values=source_expected,
+            )
+        )
+
+    return merge_editorial_decisions(dynamic, protect_phase317_invariants=True)
 

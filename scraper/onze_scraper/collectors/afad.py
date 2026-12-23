@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import html as html_lib
 import re
 import urllib.parse
@@ -26,6 +27,7 @@ from onze_scraper.contracts import (
     ErrorLogRecord,
     MatchRecord,
     PlayerRecord,
+    SeasonProvenance,
     SourcePriority,
     StandingRecord,
     ValidationStatus,
@@ -94,6 +96,11 @@ class AfadCollector(BaseCollector):
                     detection=st_detection,
                     records=[*standings, *clubs],
                 )
+                self.apply_provenance_metadata(
+                    [*standings, *clubs],
+                    source_published_at=self.extract_source_published_at(st_resp),
+                    last_verified_at=None,
+                )
                 bundle.standings.extend(standings)
                 bundle.clubs.extend(clubs)
                 if standings:
@@ -108,6 +115,11 @@ class AfadCollector(BaseCollector):
                     season=season,
                     snapshot_hash=club_snap.content_hash,
                     errors_out=bundle.errors,
+                )
+                self.apply_provenance_metadata(
+                    club_matches,
+                    source_published_at=self.extract_source_published_at(club_resp),
+                    last_verified_at=None,
                 )
                 bundle.matches.extend(club_matches)
 
@@ -163,6 +175,7 @@ class AfadCollector(BaseCollector):
                         # Card-level season verification was already applied per sc_blogger_item in parse_squad_html.
                         if bundle.season_verification_status == "unverified" and not bundle.season_diagnostics.get("pages"):
                             bundle.season_verification_status = "verified"
+                            bundle.season_governance_status = "verified"
                             bundle.detected_season = season
                         bundle.season_diagnostics.setdefault("pages", []).append(
                             {
@@ -171,6 +184,7 @@ class AfadCollector(BaseCollector):
                                 "detected_season": season,
                                 "found_seasons": squad_detection.taxonomy_seasons,
                                 "status": "verified_per_card",
+                                "season_governance_status": "verified",
                                 "evidence": [{"source": "sportspress:sp_season_per_card", "season": season, "text": f"sp_season-{season}"}],
                             }
                         )
@@ -199,6 +213,11 @@ class AfadCollector(BaseCollector):
                         detection=squad_detection,
                         records=players,
                     )
+                self.apply_provenance_metadata(
+                    players,
+                    source_published_at=self.extract_source_published_at(squad_resp),
+                    last_verified_at=None,
+                )
                 bundle.players.extend(players)
 
         return bundle
@@ -264,6 +283,49 @@ class AfadCollector(BaseCollector):
             if f" {alias} " in normalized and len(alias) >= 4:
                 return slug
         return None
+
+    @staticmethod
+    def _parse_fr_event_date(raw_text: str | None) -> str | None:
+        if not raw_text:
+            return None
+        fr_months = {
+            "janv": 1, "janvier": 1, "jan": 1,
+            "fev": 2, "fevr": 2, "fevrier": 2, "feb": 2,
+            "mar": 3, "mars": 3,
+            "avr": 4, "avril": 4, "apr": 4,
+            "mai": 5, "may": 5,
+            "juin": 6, "jun": 6,
+            "juil": 7, "juillet": 7, "jul": 7,
+            "aou": 8, "aout": 8, "aug": 8,
+            "sep": 9, "sept": 9, "septembre": 9,
+            "oct": 10, "octobre": 10,
+            "nov": 11, "novembre": 11,
+            "dec": 12, "decembre": 12,
+        }
+        norm = strip_accents_and_punct(raw_text)
+        m = re.search(r"\b([a-z]+)\s+(\d{1,2})\s+(20\d{2})\b", norm)
+        if m and m.group(1) in fr_months:
+            month = fr_months[m.group(1)]
+            day = int(m.group(2))
+            year = int(m.group(3))
+        else:
+            m = re.search(r"\b(\d{1,2})\s+([a-z]+)\s+(20\d{2})\b", norm)
+            if not m or m.group(2) not in fr_months:
+                return None
+            day = int(m.group(1))
+            month = fr_months[m.group(2)]
+            year = int(m.group(3))
+
+        t_match = re.search(r"\b(\d{1,2})[:h](\d{2})\b", raw_text)
+        hh = int(t_match.group(1)) if t_match else 0
+        mm = int(t_match.group(2)) if t_match else 0
+        if hh > 23 or mm > 59:
+            hh, mm = 0, 0
+        try:
+            dt = datetime(year, month, day, hh, mm, tzinfo=timezone.utc)
+            return dt.isoformat().replace("+00:00", "Z")
+        except ValueError:
+            return None
 
     def parse_standings_html(
         self,
@@ -340,6 +402,24 @@ class AfadCollector(BaseCollector):
                 "goal_diff": goal_diff,
                 "points": points,
             }
+            ev_str = (
+                detection.evidence[0].get("source")
+                if detection.evidence
+                else "no_season_metadata"
+            )
+            st_status = (
+                detection.verification_status
+                if detected_season == season
+                else ("conflicting" if detection.found_seasons else "unknown")
+            )
+            st_prov = SeasonProvenance(
+                normalized_season=detected_season,
+                source=self.source_name,
+                evidence=ev_str,
+                confidence=detection.confidence,
+                verification_status=st_status,
+            ).to_dict()
+
             standings.append(
                 StandingRecord(
                     source=self.source_name,
@@ -362,6 +442,8 @@ class AfadCollector(BaseCollector):
                     raw_snapshot_hash=snapshot_hash,
                     season_verified=season_verified,
                     detected_season=detected_season,
+                    season_status=st_status,
+                    season_provenance=st_prov,
                 )
             )
 
@@ -383,6 +465,8 @@ class AfadCollector(BaseCollector):
                     raw_snapshot_hash=snapshot_hash,
                     season_verified=season_verified,
                     detected_season=detected_season,
+                    season_status=st_status,
+                    season_provenance=st_prov,
                 )
             )
 
@@ -404,6 +488,16 @@ class AfadCollector(BaseCollector):
         doc = parse_html(html)
         event_tables = doc.find_all("table", class_="sp-event-blocks")
         if not event_tables:
+            if errors_out is not None:
+                errors_out.append(
+                    ErrorLogRecord(
+                        source=self.source_name,
+                        url=url,
+                        stage="parse",
+                        error_type="EventBlocksMissing",
+                        error_message="No SportsPress sp-event-blocks table found on AFAD club page",
+                    )
+                )
             return []
 
         matches: list[MatchRecord] = []
@@ -485,6 +579,8 @@ class AfadCollector(BaseCollector):
 
                 time_el = row.find("time", class_="sp-event-date")
                 kickoff_at = (time_el.get("content") or "").strip() or None if time_el else None
+                if kickoff_at is None and time_el:
+                    kickoff_at = self._parse_fr_event_date(time_el.get_text())
 
                 venue_el = row.find(class_="sp-event-venue")
                 raw_venue = venue_el.get_text().strip() if venue_el else ""
@@ -522,6 +618,14 @@ class AfadCollector(BaseCollector):
                         raw_snapshot_hash=snapshot_hash,
                         season_verified=True,
                         detected_season=season,
+                        season_status="verified",
+                        season_provenance=SeasonProvenance(
+                            normalized_season=season,
+                            source=self.source_name,
+                            evidence=f"sp-event-season:{season}",
+                            confidence=1.0,
+                            verification_status="verified",
+                        ).to_dict(),
                     )
                 )
 
@@ -581,6 +685,18 @@ class AfadCollector(BaseCollector):
         # Also support SportsPress table fallback if used on /club/afad-plateau/
         if not cards:
             sp_tables = doc.find_all("table", class_="sp-player-list")
+            if not sp_tables:
+                if errors_out is not None:
+                    errors_out.append(
+                        ErrorLogRecord(
+                            source=self.source_name,
+                            url=url,
+                            stage="parse",
+                            error_type="SquadMarkupMissing",
+                            error_message="Neither sc_blogger_item cards nor sp-player-list table found on AFAD squad page",
+                        )
+                    )
+                return []
             for table in sp_tables:
                 header_cells = [strip_accents_and_punct(th.get_text()) for th in table.find_all("th")]
                 num_idx = next((i for i, h in enumerate(header_cells) if h in {"", "no", "num", "numero"} or "#" in h), 0)
@@ -597,8 +713,12 @@ class AfadCollector(BaseCollector):
                         continue
                     club_attr = row.get("data-club") or ""
                     club_cell_text = cells[club_idx].get_text() if club_idx is not None and club_idx < len(cells) else ""
-                    row_text = row.get_text()
-                    detected_other = self._detect_other_club_mention(f"{club_attr} {club_cell_text} {row_text}")
+                    if club_idx is not None:
+                        club_probe = f"{club_attr} {club_cell_text}"
+                    else:
+                        non_name_cells = " ".join(c.get_text() for i, c in enumerate(cells) if i != name_idx)
+                        club_probe = f"{club_attr} {non_name_cells}"
+                    detected_other = self._detect_other_club_mention(club_probe)
                     name_link = row.find("a")
                     full_name = name_link.get_text() if name_link else (
                         cells[name_idx].get_text() if name_idx < len(cells) else cells[1].get_text()
@@ -713,14 +833,42 @@ class AfadCollector(BaseCollector):
                 if season in card_seasons:
                     player.season_verified = True
                     player.detected_season = season
+                    player.season_status = "verified"
+                    player.season_provenance = SeasonProvenance(
+                        normalized_season=season,
+                        source=self.source_name,
+                        evidence=f"sportspress:sp_season-{season}",
+                        confidence=1.0,
+                        collected_at=player.collected_at,
+                        verification_status="verified",
+                    ).to_dict()
                 else:
                     player.season_verified = False
                     player.detected_season = card_seasons[-1]
+                    player.season_status = "conflicting"
+                    player.season_provenance = SeasonProvenance(
+                        normalized_season=card_seasons[-1],
+                        source=self.source_name,
+                        evidence=f"sportspress:sp_season:{','.join(card_seasons)}",
+                        confidence=0.98,
+                        collected_at=player.collected_at,
+                        verification_status="conflicting",
+                    ).to_dict()
                     player.validation_status = ValidationStatus.REJECTED
                     player.quarantine_reason = (
                         f"Player card tagged only for season(s) {card_seasons}, "
                         f"not requested '{season}'"
                     )
+            else:
+                player.season_status = "unknown"
+                player.season_provenance = SeasonProvenance(
+                    normalized_season=None,
+                    source=self.source_name,
+                    evidence="no_sp_season_class",
+                    confidence=0.0,
+                    collected_at=player.collected_at,
+                    verification_status="unknown",
+                ).to_dict()
             players.append(player)
 
         return players

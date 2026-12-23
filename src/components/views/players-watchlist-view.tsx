@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { AlertCircle, ArrowLeft, ArrowRight, Database, Shield, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { DataStatusNotice } from '@/components/data-status-notice'
 import { ClubCrestBadge } from '@/components/onze-visuals'
 import { PlayerPortraitWithRating } from '@/components/player-rating-lockup'
 import { DEFAULT_SEASON, getDemoPublicPlayers, type PublicPlayerRecord } from '@/lib/player-analytics'
@@ -253,22 +254,17 @@ export function PlayersWatchlistView() {
         </div>
 
         {sourceMode === 'demo' ? (
-          <div className="onze-provenance-banner is-demo" role="note">
-            <AlertCircle size={15} className="shrink-0" />
-            <span>
-              <strong>DONNÉES DE DÉMONSTRATION :</strong> cette sélection éditoriale utilise les fiches et portraits
-              illustratifs de démonstration ONZE CI ({demoPlayers.length} joueurs) et reste strictement séparée des
-              données officielles.
-            </span>
-          </div>
+          <DataStatusNotice
+            status="demo"
+            sectionLabel={`Joueurs à suivre · ${demoPlayers.length} fiches`}
+            detail="Cette sélection éditoriale utilise les fiches et portraits illustratifs de démonstration ONZE CI et reste strictement séparée des données officielles."
+          />
         ) : (
-          <div className="onze-provenance-banner is-validated" role="note">
-            <Shield size={15} className="shrink-0" />
-            <span>
-              <strong>Données validées ONZE CI :</strong> uniquement les fiches vérifiées via /api/players (aucune
-              donnée fictive ni catégorie « jeune talent » sans âge vérifié).
-            </span>
-          </div>
+          <DataStatusNotice
+            status="official_verified"
+            sectionLabel={`Joueurs à suivre · ${validatedPlayers.length} fiche(s) validée(s)`}
+            detail="Uniquement les fiches vérifiées via /api/players (aucune donnée fictive ni catégorie « jeune talent » sans âge vérifié)."
+          />
         )}
 
         {watchlist.sections.length > 0 && (

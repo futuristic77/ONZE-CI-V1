@@ -76,6 +76,7 @@ export function redactSecrets(text: string, sourceEnv: NodeJS.ProcessEnv = proce
     'STAGING_SUPABASE_PUBLISHABLE_KEY',
     'STAGING_ADMIN_TEST_JWT',
     'STAGING_NONADMIN_TEST_JWT',
+    'STAGING_ADMIN_PASSWORD',
     'ONZE_INTERNAL_COLLECTOR_TOKEN',
     'APIFOOTBALL_API_KEY',
   ] as const) {
@@ -254,6 +255,9 @@ export interface PipelineRunOptions {
   season: string
   confirmIsolatedStaging?: boolean
   dryRunDir?: string
+  aliasFile?: string
+  operational?: boolean
+  prevalidate?: boolean
 }
 
 export interface ServerPipelineResult {
@@ -505,6 +509,16 @@ export function runStagingPipelineFromServer(
       }
     }
     args.push('--write', '--confirm-isolated-staging')
+  }
+
+  if (options.aliasFile && options.aliasFile.trim().length > 0) {
+    args.push('--alias-file', options.aliasFile.trim())
+  }
+  if (options.operational) {
+    args.push('--operational')
+  }
+  if (options.prevalidate) {
+    args.push('--prevalidate')
   }
 
   const res = spawnSync('python3', args, {

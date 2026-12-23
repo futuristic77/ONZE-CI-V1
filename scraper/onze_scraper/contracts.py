@@ -34,6 +34,24 @@ class SourcePriority(int, Enum):
     SECONDARY_CONTROL_API = 9  # e.g. API-Football (control only, non-priority)
 
 
+SEASON_VERIFICATION_STATES: tuple[str, ...] = ("verified", "inferred", "unknown", "conflicting")
+
+
+@dataclass(slots=True)
+class SeasonProvenance:
+    """Explicit season provenance tracked on collected records without fabricating confirmation."""
+
+    normalized_season: str | None
+    source: str
+    evidence: str | None
+    confidence: float
+    collected_at: str = field(default_factory=utc_now_iso)
+    verification_status: str = "unknown"  # verified | inferred | unknown | conflicting
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
 @dataclass(slots=True)
 class RawSnapshot:
     source: str
@@ -86,9 +104,14 @@ class ClubRecord:
     raw_snapshot_hash: str | None = None
     season_verified: bool = False
     detected_season: str | None = None
+    season_status: str = "unknown"  # verified | inferred | unknown | conflicting
+    season_provenance: dict[str, Any] | None = None
     quarantine_reason: str | None = None
     governance_origin: str = "normalized"  # raw | normalized | verified | editorial_arbitrated | quarantined | unverified
     editorial_decision_id: str | None = None
+    source_published_at: str | None = None
+    last_verified_at: str | None = None
+    stale_after_seconds: int | None = None
 
     def to_row(self, run_id: str | None = None, raw_snapshot_id: str | None = None) -> dict[str, Any]:
         return {
@@ -142,9 +165,14 @@ class PlayerRecord:
     raw_snapshot_hash: str | None = None
     season_verified: bool = False
     detected_season: str | None = None
+    season_status: str = "unknown"  # verified | inferred | unknown | conflicting
+    season_provenance: dict[str, Any] | None = None
     quarantine_reason: str | None = None
     governance_origin: str = "normalized"
     editorial_decision_id: str | None = None
+    source_published_at: str | None = None
+    last_verified_at: str | None = None
+    stale_after_seconds: int | None = None
 
     def to_row(self, run_id: str | None = None, raw_snapshot_id: str | None = None) -> dict[str, Any]:
         return {
@@ -202,9 +230,14 @@ class MatchRecord:
     raw_snapshot_hash: str | None = None
     season_verified: bool = False
     detected_season: str | None = None
+    season_status: str = "unknown"  # verified | inferred | unknown | conflicting
+    season_provenance: dict[str, Any] | None = None
     quarantine_reason: str | None = None
     governance_origin: str = "normalized"
     editorial_decision_id: str | None = None
+    source_published_at: str | None = None
+    last_verified_at: str | None = None
+    stale_after_seconds: int | None = None
 
     def to_row(self, run_id: str | None = None, raw_snapshot_id: str | None = None) -> dict[str, Any]:
         return {
@@ -261,9 +294,14 @@ class StandingRecord:
     points_adjustment_reason: str | None = None
     season_verified: bool = False
     detected_season: str | None = None
+    season_status: str = "unknown"  # verified | inferred | unknown | conflicting
+    season_provenance: dict[str, Any] | None = None
     quarantine_reason: str | None = None
     governance_origin: str = "normalized"
     editorial_decision_id: str | None = None
+    source_published_at: str | None = None
+    last_verified_at: str | None = None
+    stale_after_seconds: int | None = None
 
     def to_row(self, run_id: str | None = None, raw_snapshot_id: str | None = None) -> dict[str, Any]:
         return {
@@ -388,6 +426,7 @@ class CollectionBundle:
     errors: list[ErrorLogRecord] = field(default_factory=list)
     detected_season: str | None = None
     season_verification_status: str = "unverified"  # verified | unverified | contradictory
+    season_governance_status: str = "unknown"  # verified | inferred | unknown | conflicting
     season_diagnostics: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -397,6 +436,7 @@ class CollectionBundle:
             "provider_mode": self.provider_mode,
             "detected_season": self.detected_season,
             "season_verification_status": self.season_verification_status,
+            "season_governance_status": self.season_governance_status,
             "season_diagnostics": self.season_diagnostics,
             "snapshots": [asdict(item) for item in self.snapshots],
             "clubs": [asdict(item) for item in self.clubs],
@@ -405,6 +445,42 @@ class CollectionBundle:
             "standings": [asdict(item) for item in self.standings],
             "errors": [asdict(item) for item in self.errors],
         }
+
+
+@dataclass(slots=True)
+class SourceCollectionOutcome:
+    """Structured per-source execution outcome persisted in ingest_runs metadata."""
+
+    source: str
+    provider_mode: str
+    status: str  # success | partial | empty | inaccessible | parse_error | unknown_structure | rejected | skipped
+    duration_ms: float = 0.0
+    http_status: int | None = None
+    robots_allowed: bool | None = None
+    urls_attempted: list[str] = field(default_factory=list)
+    snapshots_count: int = 0
+    records_count: int = 0
+    collected_count: int = 0
+    normalized_count: int = 0
+    rejected_count: int = 0
+    unverified_count: int = 0
+    verified_season_count: int = 0
+    inferred_season_count: int = 0
+    unknown_season_count: int = 0
+    conflicting_season_count: int = 0
+    errors_count: int = 0
+    error_types: list[str] = field(default_factory=list)
+    season_verification_status: str = "unverified"
+    season_governance_status: str = "unknown"
+    retry_count: int = 0
+    freshness_status: str = "unknown"  # fresh | stale | unknown
+    source_published_at: str | None = None
+    last_success_at: str | None = None
+    consecutive_failures: int = 0
+    stale_after_seconds: int | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
 
 
 class SportsDataProvider(ABC):
@@ -425,6 +501,34 @@ class SportsDataProvider(ABC):
     def collect(self, season: str) -> CollectionBundle:
         """Collect raw payloads and emit normalized staging records for Ligue 1."""
         raise NotImplementedError
+
+
+def resolve_season_status(
+    record: ClubRecord | PlayerRecord | MatchRecord | StandingRecord,
+) -> str:
+    """
+    Resolve explicit 4-state season governance status without inventing confirmation:
+    - verified: explicit season_verified=True matching record.season
+    - conflicting: detected_season contradicts record.season or explicit season_status=='conflicting'
+    - inferred: explicit season_status=='inferred' or detected_season==record.season with season_verified=False
+    - unknown: no verifiable or inferred season evidence
+    """
+    if getattr(record, "season_verified", False):
+        return "verified"
+    explicit = getattr(record, "season_status", "unknown")
+    detected = getattr(record, "detected_season", None)
+    requested = getattr(record, "season", None)
+    quarantine = str(getattr(record, "quarantine_reason", "") or "").lower()
+    if (
+        explicit == "conflicting"
+        or (detected is not None and requested is not None and detected != requested)
+        or "contradict" in quarantine
+        or "not requested" in quarantine
+    ):
+        return "conflicting"
+    if explicit == "inferred" or (detected is not None and detected == requested):
+        return "inferred"
+    return "unknown"
 
 
 def resolve_governance_state(

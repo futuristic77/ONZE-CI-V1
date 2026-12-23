@@ -4,18 +4,22 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Iterable, Sequence
+import json
+from typing import Any, Iterable, Sequence
 
+from onze_scraper.canonical import strip_accents_and_punct
 from onze_scraper.contracts import (
     ClubRecord,
     CollectionBundle,
     DiscrepancyRecord,
+    ErrorLogRecord,
     MatchRecord,
     PlayerRecord,
     SourcePriority,
     StandingRecord,
     ValidationStatus,
     resolve_governance_state,
+    resolve_season_status,
 )
 from onze_scraper.editorial_decisions import EditorialDecision, apply_editorial_decisions
 from onze_scraper.validation import (
@@ -33,10 +37,63 @@ SOURCE_PRIORITY_RANK: dict[str, int] = {
 }
 
 
+SOURCE_AUTHORITY_POLICY: dict[str, dict[str, float]] = {
+    "human_arbitration": {"club": 1.00, "player": 1.00, "match": 1.00, "standing": 1.00},
+    "club_official_site": {"club": 0.95, "player": 0.95, "match": 0.85, "standing": 0.70},
+    "10namic": {"club": 0.85, "player": 0.70, "match": 0.90, "standing": 0.90},
+    "afad": {"club": 0.75, "player": 0.95, "match": 0.80, "standing": 0.75},
+    "asec": {"club": 0.75, "player": 0.95, "match": 0.80, "standing": 0.75},
+}
+
+
 def get_source_rank(source: str) -> int:
     if source.startswith("club_site:"):
         return SourcePriority.OFFICIAL_CLUB_SITE.value
     return SOURCE_PRIORITY_RANK.get(source, 5)
+
+
+def get_authority_weight(source: str, entity_type: str, *, club_slug: str | None = None) -> float:
+    if source.startswith("club_site:"):
+        base_policy = SOURCE_AUTHORITY_POLICY["club_official_site"]
+        weight = base_policy.get(entity_type, 0.80)
+        site_slug = source.split(":", 1)[1] if ":" in source else ""
+        if club_slug and site_slug == club_slug:
+            return min(0.98, weight + 0.03)
+        return weight
+    if source == "afad" and club_slug == "afad-plateau":
+        return 0.95
+    if source == "asec" and club_slug == "asec-mimosas":
+        return 0.95
+    if source in SOURCE_AUTHORITY_POLICY:
+        return SOURCE_AUTHORITY_POLICY[source].get(entity_type, 0.70)
+    return 0.60
+
+
+def recommend_authority_source(
+    primary_source: str,
+    secondary_source: str,
+    entity_type: str,
+    dedupe_key: str,
+) -> dict[str, Any]:
+    """
+    Advisory policy recommendation only: NEVER auto-resolves discrepancies and NEVER uses 'newest wins'.
+    Human editorial arbitration always remains authoritative (weight=1.00).
+    """
+    club_slug: str | None = None
+    parts = dedupe_key.split(":")
+    if entity_type in {"standing", "club", "player"} and len(parts) >= 3:
+        club_slug = parts[2]
+    w_primary = get_authority_weight(primary_source, entity_type, club_slug=club_slug)
+    w_secondary = get_authority_weight(secondary_source, entity_type, club_slug=club_slug)
+    recommended = primary_source if w_primary >= w_secondary else secondary_source
+    return {
+        "recommended_source": recommended,
+        "primary_weight": round(w_primary, 2),
+        "secondary_weight": round(w_secondary, 2),
+        "rule": "authority_hierarchy_advisory_never_newest_wins",
+        "auto_resolved": False,
+        "requires_human_arbitration": True,
+    }
 
 
 @dataclass(slots=True)
@@ -48,6 +105,12 @@ class ReconciliationReport:
     divergent_count: int = 0
     pending_review_count: int = 0
     validated_count: int = 0
+    anomalies_count: int = 0
+    season_summary: dict[str, Any] = field(default_factory=dict)
+    source_outcomes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    freshness_summary: dict[str, Any] = field(default_factory=dict)
+    cadence_summary: dict[str, Any] = field(default_factory=dict)
+    alerts: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _record_richness_score(item: object) -> tuple[int, int, int]:
@@ -93,6 +156,15 @@ def deduplicate_bundle(bundle: CollectionBundle) -> tuple[CollectionBundle, int]
     return bundle, collapsed
 
 
+def _extract_comparable_field(obj: object, field_name: str) -> Any:
+    if field_name == "kickoff_date":
+        raw_dt = getattr(obj, "kickoff_at", None)
+        if isinstance(raw_dt, str) and len(raw_dt) >= 10 and raw_dt[4:5] == "-" and raw_dt[7:8] == "-":
+            return raw_dt[:10]
+        return None
+    return getattr(obj, field_name, None)
+
+
 def _compare_fields(
     *,
     season: str,
@@ -106,8 +178,8 @@ def _compare_fields(
 ) -> list[DiscrepancyRecord]:
     diffs: list[DiscrepancyRecord] = []
     for field_name in fields:
-        v1 = getattr(primary_obj, field_name, None)
-        v2 = getattr(secondary_obj, field_name, None)
+        v1 = _extract_comparable_field(primary_obj, field_name)
+        v2 = _extract_comparable_field(secondary_obj, field_name)
         # Only flag genuine conflict when BOTH sources provide non-null values that disagree
         if v1 is not None and v2 is not None and v1 != v2:
             severity = "blocking" if field_name in {
@@ -121,8 +193,15 @@ def _compare_fields(
                 "home_score",
                 "away_score",
                 "status",
+                "matchday",
                 "club_slug",
             } else "warning"
+            advisory = recommend_authority_source(
+                primary_source,
+                secondary_source,
+                entity_type,
+                dedupe_key,
+            )
             diffs.append(
                 DiscrepancyRecord(
                     season=season,
@@ -135,6 +214,7 @@ def _compare_fields(
                     secondary_value=str(v2),
                     severity=severity,
                     blocks_publication=True,
+                    resolution_notes=json.dumps({"authority_advisory": advisory}, ensure_ascii=False),
                 )
             )
     return diffs
@@ -212,6 +292,34 @@ def reconcile_bundles(
             primary = ordered[0]
             group_diffs: list[DiscrepancyRecord] = []
             for secondary in ordered[1:]:
+                p_det = getattr(primary, "detected_season", None)
+                s_det = getattr(secondary, "detected_season", None)
+                p_st = resolve_season_status(primary)
+                s_st = resolve_season_status(secondary)
+                if (p_det is not None and s_det is not None and p_det != s_det) or (
+                    "conflicting" in {p_st, s_st} and (p_st == "verified" or s_st == "verified")
+                ):
+                    advisory = recommend_authority_source(
+                        primary.source,
+                        secondary.source,
+                        entity_type,
+                        dedupe_key,
+                    )
+                    group_diffs.append(
+                        DiscrepancyRecord(
+                            season=primary.season,
+                            entity_type=entity_type,
+                            dedupe_key=dedupe_key,
+                            field_name="detected_season",
+                            primary_source=primary.source,
+                            primary_value=p_det or p_st,
+                            secondary_source=secondary.source,
+                            secondary_value=s_det or s_st,
+                            severity="blocking",
+                            blocks_publication=True,
+                            resolution_notes=json.dumps({"authority_advisory": advisory}, ensure_ascii=False),
+                        )
+                    )
                 group_diffs.extend(
                     _compare_fields(
                         season=primary.season,
@@ -228,6 +336,34 @@ def reconcile_bundles(
             if group_diffs:
                 _add_discrepancies(group_diffs)
                 for rec in group:
+                    if (
+                        getattr(rec, "editorial_decision_id", None)
+                        and rec.validation_status == ValidationStatus.VALIDATED
+                        and bool(getattr(rec, "season_verified", False))
+                    ):
+                        # Protect human editorial arbitration from being overwritten by a diverging
+                        # un-arbitrated secondary observation, while preserving the open discrepancy
+                        # history and logging an explicit audit trail marker.
+                        b = bundle_by_source.get(rec.source)
+                        if b is not None:
+                            b.errors.append(
+                                ErrorLogRecord(
+                                    source=rec.source,
+                                    url=rec.url,
+                                    stage="reconcile",
+                                    error_type="EditorialArbitrationProtected",
+                                    error_message=(
+                                        f"Human decision {rec.editorial_decision_id} on {dedupe_key} "
+                                        "preserved despite new cross-source discrepancy."
+                                    ),
+                                    context={
+                                        "dedupe_key": dedupe_key,
+                                        "decision_id": rec.editorial_decision_id,
+                                        "discrepancies": [d.field_name for d in group_diffs],
+                                    },
+                                )
+                            )
+                        continue
                     rec.validation_status = ValidationStatus.DIVERGENT
             else:
                 all_season_verified = all(bool(getattr(r, "season_verified", False)) for r in group)
@@ -250,6 +386,35 @@ def reconcile_bundles(
     all_players: list[PlayerRecord] = [p for b in deduped_bundles for p in b.players]
     all_clubs: list[ClubRecord] = [c for b in deduped_bundles for c in b.clubs]
 
+    # Guard against auto-merging ambiguous match fixtures lacking a confirmed matchday
+    pair_groups: dict[tuple[str, str, str], list[MatchRecord]] = defaultdict(list)
+    bundle_by_source: dict[str, CollectionBundle] = {b.source: b for b in deduped_bundles}
+    ambiguous_match_keys: set[str] = set()
+    for m in all_matches:
+        pair_groups[(m.season, m.home_club_slug, m.away_club_slug)].append(m)
+    for (m_season, home_slug, away_slug), group_matches in pair_groups.items():
+        has_missing_md = any(m.matchday is None for m in group_matches)
+        if has_missing_md and len(group_matches) > 1:
+            for m in group_matches:
+                if m.matchday is None:
+                    ambiguous_match_keys.add(m.dedupe_key)
+                    b = bundle_by_source.get(m.source)
+                    if b is not None:
+                        b.errors.append(
+                            ErrorLogRecord(
+                                source=m.source,
+                                url=m.url,
+                                stage="reconcile",
+                                error_type="MatchAmbiguousIdentity",
+                                error_message=(
+                                    f"Ambiguous fixture identity for {home_slug} vs {away_slug} "
+                                    f"({m_season}): missing matchday across {len(group_matches)} observations; "
+                                    "kept pending human review."
+                                ),
+                                context={"dedupe_key": m.dedupe_key, "home": home_slug, "away": away_slug},
+                            )
+                        )
+
     _reconcile_entity_group(
         all_standings,
         "standing",
@@ -258,14 +423,51 @@ def reconcile_bundles(
     _reconcile_entity_group(
         all_matches,
         "match",
-        ("status", "home_score", "away_score"),
+        ("status", "home_score", "away_score", "matchday", "kickoff_date"),
     )
+    for m in all_matches:
+        if m.dedupe_key in ambiguous_match_keys and m.validation_status == ValidationStatus.VALIDATED:
+            m.validation_status = ValidationStatus.PENDING
     _reconcile_entity_group(
         all_players,
         "player",
         ("club_slug", "shirt_number", "position_code"),
         is_rejected_fn=lambda p: (not p.club_ownership_verified) or p.validation_status == ValidationStatus.REJECTED,
     )
+    # Detect cross-club same-name player collisions without ever auto-merging or mutating club_slug
+    players_by_season_name: dict[tuple[str, str], list[PlayerRecord]] = defaultdict(list)
+    for p in all_players:
+        if p.validation_status == ValidationStatus.REJECTED:
+            continue
+        norm_player_name = strip_accents_and_punct(p.full_name)
+        if norm_player_name and (len(norm_player_name.split()) >= 2 or len(norm_player_name) >= 5):
+            players_by_season_name[(p.season, norm_player_name)].append(p)
+    for (p_season, norm_player_name), name_group in players_by_season_name.items():
+        distinct_clubs = sorted({p.club_slug for p in name_group if p.club_slug})
+        if len(distinct_clubs) > 1:
+            for p in name_group:
+                if not getattr(p, "editorial_decision_id", None) and p.validation_status == ValidationStatus.VALIDATED:
+                    p.validation_status = ValidationStatus.PENDING
+                b = bundle_by_source.get(p.source)
+                if b is not None:
+                    b.errors.append(
+                        ErrorLogRecord(
+                            source=p.source,
+                            url=p.url,
+                            stage="reconcile",
+                            error_type="PlayerIdentityConflict",
+                            error_message=(
+                                f"Cross-club player identity conflict for '{p.full_name}' "
+                                f"({p_season}): observed across clubs {distinct_clubs}; "
+                                "kept separate pending human arbitration."
+                            ),
+                            context={
+                                "dedupe_key": p.dedupe_key,
+                                "normalized_name": norm_player_name,
+                                "clubs": distinct_clubs,
+                            },
+                        )
+                    )
     _reconcile_entity_group(
         all_clubs,
         "club",
@@ -291,45 +493,25 @@ def reconcile_bundles(
 def can_publish_to_production(
     record: ClubRecord | PlayerRecord | MatchRecord | StandingRecord,
     discrepancies: list[DiscrepancyRecord],
+    *,
+    pending_alias_slugs: set[str] | frozenset[str] = frozenset(),
+    open_anomaly_keys: set[str] | frozenset[str] = frozenset(),
+    ambiguous_match_keys: set[str] | frozenset[str] = frozenset(),
+    ambiguous_player_keys: set[str] | frozenset[str] = frozenset(),
 ) -> bool:
     """
     Strict publication gate: NEVER auto-publish contradictory, rejected, quarantined,
-    season-unverified, mathematically inconsistent, or ownership-unverified data.
+    season-unverified, mathematically inconsistent, alias-pending, or ownership-unverified data.
     Blocking discrepancies cannot be bypassed by setting resolution_status='ignored'.
     """
-    if record.validation_status != ValidationStatus.VALIDATED:
-        return False
-    if getattr(record, "quarantine_reason", None):
-        return False
-    if not getattr(record, "season_verified", False):
-        return False
+    from onze_scraper.prevalidation import evaluate_record_publication_readiness
 
-    if isinstance(record, PlayerRecord):
-        if not record.club_ownership_verified or not (record.ownership_note or "").strip():
-            return False
-        if record.source == "afad" and record.club_slug != "afad-plateau":
-            return False
-
-    if isinstance(record, StandingRecord):
-        scratch_errors: list = []
-        validate_standing_records([record], scratch_errors)
-        if scratch_errors:
-            return False
-
-    if isinstance(record, MatchRecord):
-        scratch_errors = []
-        validate_match_records([record], scratch_errors)
-        if scratch_errors:
-            return False
-
-    for diff in discrepancies:
-        if (
-            diff.dedupe_key == record.dedupe_key
-            and diff.season == record.season
-            and diff.blocks_publication
-        ):
-            if diff.resolution_status == "open":
-                return False
-            if diff.severity == "blocking" and diff.resolution_status == "ignored":
-                return False
-    return True
+    decision = evaluate_record_publication_readiness(
+        record,
+        discrepancies,
+        pending_alias_slugs=pending_alias_slugs,
+        open_anomaly_keys=open_anomaly_keys,
+        ambiguous_match_keys=ambiguous_match_keys,
+        ambiguous_player_keys=ambiguous_player_keys,
+    )
+    return decision.publish_eligible

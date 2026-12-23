@@ -68,8 +68,11 @@ test('admin auth and API permissions enforce fail-closed 401/403 and block user_
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'onze-admin-auth-'))
   const env = {
     ...process.env,
-    SUPABASE_URL: baseUrl,
-    SUPABASE_SERVICE_ROLE_KEY: 'srv-role-secret',
+    ONZE_ALLOW_LOCAL_MOCK_AUTH: '1',
+    STAGING_PG_DSN: 'postgresql://postgres.rolpapzbszmfdhrfqkfy:testpass@127.0.0.1:5432/postgres?sslmode=require',
+    STAGING_SUPABASE_URL: baseUrl,
+    STAGING_SUPABASE_SERVICE_ROLE_KEY: 'srv-role-secret',
+    STAGING_SUPABASE_PUBLISHABLE_KEY: 'pub-role-staging-key',
     ONZE_INTERNAL_COLLECTOR_TOKEN: 'collector-secret-xyz',
     ONZE_ADMIN_GOVERNANCE_PATH: path.join(tmpDir, 'gov.json'),
   }
@@ -150,8 +153,11 @@ test('alias management validates sol-fc proposal, blocks collisions, preserves h
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'onze-admin-gov-'))
   const env = {
     ...process.env,
-    SUPABASE_URL: baseUrl,
-    SUPABASE_SERVICE_ROLE_KEY: 'srv-role-secret',
+    ONZE_ALLOW_LOCAL_MOCK_AUTH: '1',
+    STAGING_PG_DSN: 'postgresql://postgres.rolpapzbszmfdhrfqkfy:testpass@127.0.0.1:5432/postgres?sslmode=require',
+    STAGING_SUPABASE_URL: baseUrl,
+    STAGING_SUPABASE_SERVICE_ROLE_KEY: 'srv-role-secret',
+    STAGING_SUPABASE_PUBLISHABLE_KEY: 'pub-role-staging-key',
     ONZE_INTERNAL_COLLECTOR_TOKEN: 'collector-secret-xyz',
     ONZE_ADMIN_GOVERNANCE_PATH: path.join(tmpDir, 'gov.json'),
   }

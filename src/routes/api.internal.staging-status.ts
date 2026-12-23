@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { verifySupabaseAdminRequest } from '../lib/server/admin-auth.ts'
+import { authenticateSupabaseAdminRequest, verifySupabaseAdminRequest } from '../lib/server/admin-auth.ts'
 import { runReadOnlyStagingCheck } from '../lib/server/python-scraper-bridge.ts'
 
 export { verifySupabaseAdminRequest }
@@ -9,11 +9,11 @@ export async function handleStagingStatusGet(
   sourceEnv: NodeJS.ProcessEnv = process.env,
 ): Promise<Response> {
   // Fail-closed: never rely on spoofable HTTP Host headers.
-  // Require a verified Supabase Auth admin session via existing Supabase Auth.
-  const isAuthorizedAdmin = await verifySupabaseAdminRequest(request, sourceEnv)
-  if (!isAuthorizedAdmin) {
-    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-      status: 401,
+  // Require a verified Supabase STAGING Auth admin session via app_metadata.
+  const auth = await authenticateSupabaseAdminRequest(request, sourceEnv)
+  if (!auth.ok) {
+    return new Response(JSON.stringify({ ok: false, error: auth.error ?? 'Unauthorized', code: auth.code }), {
+      status: auth.status,
       headers: {
         'content-type': 'application/json',
         'cache-control': 'no-store',

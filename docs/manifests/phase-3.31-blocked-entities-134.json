@@ -1,0 +1,2531 @@
+{
+  "season": "2026-2027",
+  "staging_project_ref": "rolpapzbszmfdhrfqkfy",
+  "total_evaluated": 139,
+  "eligible_count": 5,
+  "blocked_count": 134,
+  "eligible_ids": [
+    "match:2026-2027:j1:yamoussoukro-fc-vs-asec-mimosas",
+    "match:2026-2027:j2:asec-mimosas-vs-stella-club",
+    "standing:2026-2027:es-agboville",
+    "standing:2026-2027:isca",
+    "standing:2026-2027:stade-abidjan"
+  ],
+  "primary_category_counts": {
+    "1_en_attente_arbitrage_humain": 101,
+    "3_alias_ou_identite_club_a_approuver": 12,
+    "5_donnee_rejetee_ou_en_quarantaine": 21
+  },
+  "multi_label_category_counts": {
+    "1_en_attente_arbitrage_humain": 113,
+    "3_alias_ou_identite_club_a_approuver": 12,
+    "4_saison_absente_incertaine_ou_contradictoire": 21,
+    "5_donnee_rejetee_ou_en_quarantaine": 21
+  },
+  "blocking_combo_counts": {
+    "NOT_VALIDATED_PENDING": 101,
+    "NOT_VALIDATED_PENDING+PENDING_CLUB_ALIAS": 12,
+    "QUARANTINED_RECORD+REJECTED_STATUS+SEASON_CONFLICTING": 21
+  },
+  "blocked_entities": [
+    {
+      "canonical_id": "club:2026-2027:afad-plateau",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.592783+00:00",
+      "summary": "afad-plateau (AFAD Plateau)"
+    },
+    {
+      "canonical_id": "club:2026-2027:asec-mimosas",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.592847+00:00",
+      "summary": "asec-mimosas (ASEC Mimosas)"
+    },
+    {
+      "canonical_id": "club:2026-2027:bouake-fc",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.592918+00:00",
+      "summary": "bouake-fc (Bouaké FC)"
+    },
+    {
+      "canonical_id": "club:2026-2027:co-korhogo",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.5935+00:00",
+      "summary": "co-korhogo (CO Korhogo)"
+    },
+    {
+      "canonical_id": "club:2026-2027:es-agboville",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.593277+00:00",
+      "summary": "es-agboville (ES Agboville)"
+    },
+    {
+      "canonical_id": "club:2026-2027:fc-mouna",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.593019+00:00",
+      "summary": "fc-mouna (FC Mouna)"
+    },
+    {
+      "canonical_id": "club:2026-2027:fc-san-pedro",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.593352+00:00",
+      "summary": "fc-san-pedro (FC San Pedro)"
+    },
+    {
+      "canonical_id": "club:2026-2027:isca",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.592605+00:00",
+      "summary": "isca (ISCA)"
+    },
+    {
+      "canonical_id": "club:2026-2027:ofc-adiake",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.593545+00:00",
+      "summary": "ofc-adiake (OFC Adiaké)"
+    },
+    {
+      "canonical_id": "club:2026-2027:soa",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.592733+00:00",
+      "summary": "soa (SOA)"
+    },
+    {
+      "canonical_id": "club:2026-2027:sol-fc",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain",
+        "3_alias_ou_identite_club_a_approuver"
+      ],
+      "primary_category": "3_alias_ou_identite_club_a_approuver",
+      "collected_at": "2026-12-16T16:43:31.593399+00:00",
+      "summary": "sol-fc (SOL FC)"
+    },
+    {
+      "canonical_id": "club:2026-2027:stade-abidjan",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.592671+00:00",
+      "summary": "stade-abidjan (Stade d’Abidjan)"
+    },
+    {
+      "canonical_id": "club:2026-2027:stella-club",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.59253+00:00",
+      "summary": "stella-club (Stella Club)"
+    },
+    {
+      "canonical_id": "club:2026-2027:us-tchologo",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.59359+00:00",
+      "summary": "us-tchologo (US Tchologo)"
+    },
+    {
+      "canonical_id": "club:2026-2027:yamoussoukro-fc",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-17T11:00:25.883689+00:00",
+      "summary": "yamoussoukro-fc (Yamoussoukro FC)"
+    },
+    {
+      "canonical_id": "club:2026-2027:zoman-fc",
+      "entity_type": "club",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.593455+00:00",
+      "summary": "zoman-fc (Zoman FC)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:es-agboville-vs-soa",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T17:04:23.533797+00:00",
+      "summary": "J10 es-agboville vs soa (scheduled None-None)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:fc-san-pedro-vs-co-korhogo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T17:04:23.53408+00:00",
+      "summary": "J10 fc-san-pedro vs co-korhogo (scheduled None-None)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:isca-vs-ofc-adiake",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T17:04:23.534032+00:00",
+      "summary": "J10 isca vs ofc-adiake (scheduled None-None)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:sol-fc-vs-asec-mimosas",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain",
+        "3_alias_ou_identite_club_a_approuver"
+      ],
+      "primary_category": "3_alias_ou_identite_club_a_approuver",
+      "collected_at": "2026-12-16T17:04:23.533749+00:00",
+      "summary": "J10 sol-fc vs asec-mimosas (scheduled None-None)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:stade-abidjan-vs-afad-plateau",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T17:04:23.533933+00:00",
+      "summary": "J10 stade-abidjan vs afad-plateau (scheduled None-None)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:stella-club-vs-fc-mouna",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T17:04:23.533835+00:00",
+      "summary": "J10 stella-club vs fc-mouna (scheduled None-None)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:yamoussoukro-fc-vs-us-tchologo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-17T11:00:25.883689+00:00",
+      "summary": "J10 yamoussoukro-fc vs us-tchologo (scheduled None-None)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j10:zoman-fc-vs-bouake-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T17:04:23.533884+00:00",
+      "summary": "J10 zoman-fc vs bouake-fc (scheduled None-None)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j1:bouake-fc-vs-afad-plateau",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.603093+00:00",
+      "summary": "J1 bouake-fc vs afad-plateau (finished 2-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j1:co-korhogo-vs-es-agboville",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.60295+00:00",
+      "summary": "J1 co-korhogo vs es-agboville (finished 0-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j1:fc-san-pedro-vs-zoman-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.603018+00:00",
+      "summary": "J1 fc-san-pedro vs zoman-fc (finished 0-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j1:ofc-adiake-vs-sol-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain",
+        "3_alias_ou_identite_club_a_approuver"
+      ],
+      "primary_category": "3_alias_ou_identite_club_a_approuver",
+      "collected_at": "2026-12-16T16:43:31.603053+00:00",
+      "summary": "J1 ofc-adiake vs sol-fc (finished 0-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j1:soa-vs-stella-club",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602981+00:00",
+      "summary": "J1 soa vs stella-club (finished 2-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j1:stade-abidjan-vs-fc-mouna",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602884+00:00",
+      "summary": "J1 stade-abidjan vs fc-mouna (finished 0-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j1:us-tchologo-vs-isca",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602917+00:00",
+      "summary": "J1 us-tchologo vs isca (finished 0-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j2:afad-plateau-vs-soa",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602452+00:00",
+      "summary": "J2 afad-plateau vs soa (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j2:es-agboville-vs-ofc-adiake",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602759+00:00",
+      "summary": "J2 es-agboville vs ofc-adiake (finished 2-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j2:fc-mouna-vs-yamoussoukro-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-17T11:00:25.883689+00:00",
+      "summary": "J2 fc-mouna vs yamoussoukro-fc (finished 0-2)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j2:isca-vs-bouake-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602619+00:00",
+      "summary": "J2 isca vs bouake-fc (finished 1-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j2:sol-fc-vs-stade-abidjan",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain",
+        "3_alias_ou_identite_club_a_approuver"
+      ],
+      "primary_category": "3_alias_ou_identite_club_a_approuver",
+      "collected_at": "2026-12-16T16:43:31.60272+00:00",
+      "summary": "J2 sol-fc vs stade-abidjan (finished 5-6)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j2:us-tchologo-vs-fc-san-pedro",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602521+00:00",
+      "summary": "J2 us-tchologo vs fc-san-pedro (finished 0-2)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j2:zoman-fc-vs-co-korhogo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602554+00:00",
+      "summary": "J2 zoman-fc vs co-korhogo (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:asec-mimosas-vs-afad-plateau",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602226+00:00",
+      "summary": "J3 asec-mimosas vs afad-plateau (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:bouake-fc-vs-fc-san-pedro",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602153+00:00",
+      "summary": "J3 bouake-fc vs fc-san-pedro (finished 0-3)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:co-korhogo-vs-us-tchologo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602367+00:00",
+      "summary": "J3 co-korhogo vs us-tchologo (finished 3-3)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:fc-mouna-vs-sol-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain",
+        "3_alias_ou_identite_club_a_approuver"
+      ],
+      "primary_category": "3_alias_ou_identite_club_a_approuver",
+      "collected_at": "2026-12-16T16:43:31.602259+00:00",
+      "summary": "J3 fc-mouna vs sol-fc (finished 0-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:ofc-adiake-vs-zoman-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602401+00:00",
+      "summary": "J3 ofc-adiake vs zoman-fc (finished 1-2)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:soa-vs-isca",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602331+00:00",
+      "summary": "J3 soa vs isca (finished 1-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:stade-abidjan-vs-es-agboville",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602192+00:00",
+      "summary": "J3 stade-abidjan vs es-agboville (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j3:stella-club-vs-yamoussoukro-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-17T11:00:25.883689+00:00",
+      "summary": "J3 stella-club vs yamoussoukro-fc (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j4:asec-mimosas-vs-isca",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601991+00:00",
+      "summary": "J4 asec-mimosas vs isca (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j4:bouake-fc-vs-co-korhogo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.602034+00:00",
+      "summary": "J4 bouake-fc vs co-korhogo (finished 2-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j4:es-agboville-vs-fc-mouna",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601833+00:00",
+      "summary": "J4 es-agboville vs fc-mouna (finished 0-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j4:fc-san-pedro-vs-soa",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601931+00:00",
+      "summary": "J4 fc-san-pedro vs soa (finished 1-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j4:ofc-adiake-vs-us-tchologo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601866+00:00",
+      "summary": "J4 ofc-adiake vs us-tchologo (finished 0-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j4:stella-club-vs-afad-plateau",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601898+00:00",
+      "summary": "J4 stella-club vs afad-plateau (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j4:yamoussoukro-fc-vs-sol-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain",
+        "3_alias_ou_identite_club_a_approuver"
+      ],
+      "primary_category": "3_alias_ou_identite_club_a_approuver",
+      "collected_at": "2026-12-17T11:00:25.883689+00:00",
+      "summary": "J4 yamoussoukro-fc vs sol-fc (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j4:zoman-fc-vs-stade-abidjan",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601764+00:00",
+      "summary": "J4 zoman-fc vs stade-abidjan (finished 0-2)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j5:afad-plateau-vs-yamoussoukro-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-17T11:00:25.883689+00:00",
+      "summary": "J5 afad-plateau vs yamoussoukro-fc (finished 3-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j5:asec-mimosas-vs-fc-san-pedro",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601706+00:00",
+      "summary": "J5 asec-mimosas vs fc-san-pedro (finished 2-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j5:fc-mouna-vs-zoman-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601401+00:00",
+      "summary": "J5 fc-mouna vs zoman-fc (finished 1-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j5:isca-vs-stella-club",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601567+00:00",
+      "summary": "J5 isca vs stella-club (finished 1-2)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j5:ofc-adiake-vs-bouake-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601533+00:00",
+      "summary": "J5 ofc-adiake vs bouake-fc (finished 2-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j5:soa-vs-co-korhogo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601639+00:00",
+      "summary": "J5 soa vs co-korhogo (finished 2-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j5:sol-fc-vs-es-agboville",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain",
+        "3_alias_ou_identite_club_a_approuver"
+      ],
+      "primary_category": "3_alias_ou_identite_club_a_approuver",
+      "collected_at": "2026-12-16T16:43:31.601436+00:00",
+      "summary": "J5 sol-fc vs es-agboville (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j5:us-tchologo-vs-stade-abidjan",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601607+00:00",
+      "summary": "J5 us-tchologo vs stade-abidjan (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j6:afad-plateau-vs-isca",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601234+00:00",
+      "summary": "J6 afad-plateau vs isca (finished 2-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j6:co-korhogo-vs-asec-mimosas",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601267+00:00",
+      "summary": "J6 co-korhogo vs asec-mimosas (finished 2-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j6:fc-mouna-vs-us-tchologo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601202+00:00",
+      "summary": "J6 fc-mouna vs us-tchologo (finished 2-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j6:soa-vs-ofc-adiake",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601168+00:00",
+      "summary": "J6 soa vs ofc-adiake (finished 1-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j6:sol-fc-vs-zoman-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain",
+        "3_alias_ou_identite_club_a_approuver"
+      ],
+      "primary_category": "3_alias_ou_identite_club_a_approuver",
+      "collected_at": "2026-12-16T16:43:31.601132+00:00",
+      "summary": "J6 sol-fc vs zoman-fc (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j6:stade-abidjan-vs-bouake-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601092+00:00",
+      "summary": "J6 stade-abidjan vs bouake-fc (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j6:stella-club-vs-fc-san-pedro",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601347+00:00",
+      "summary": "J6 stella-club vs fc-san-pedro (finished 1-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j6:yamoussoukro-fc-vs-es-agboville",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-17T11:00:25.883689+00:00",
+      "summary": "J6 yamoussoukro-fc vs es-agboville (finished 1-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j7:asec-mimosas-vs-ofc-adiake",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.600541+00:00",
+      "summary": "J7 asec-mimosas vs ofc-adiake (finished 1-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j7:bouake-fc-vs-fc-mouna",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.600994+00:00",
+      "summary": "J7 bouake-fc vs fc-mouna (finished 2-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j7:es-agboville-vs-zoman-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.601028+00:00",
+      "summary": "J7 es-agboville vs zoman-fc (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j7:fc-san-pedro-vs-afad-plateau",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.600919+00:00",
+      "summary": "J7 fc-san-pedro vs afad-plateau (finished 0-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j7:stade-abidjan-vs-soa",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.600506+00:00",
+      "summary": "J7 stade-abidjan vs soa (finished 2-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j7:stella-club-vs-co-korhogo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.600605+00:00",
+      "summary": "J7 stella-club vs co-korhogo (finished 2-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j7:us-tchologo-vs-sol-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain",
+        "3_alias_ou_identite_club_a_approuver"
+      ],
+      "primary_category": "3_alias_ou_identite_club_a_approuver",
+      "collected_at": "2026-12-16T16:43:31.60096+00:00",
+      "summary": "J7 us-tchologo vs sol-fc (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j7:yamoussoukro-fc-vs-isca",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-17T11:00:25.883689+00:00",
+      "summary": "J7 yamoussoukro-fc vs isca (finished 1-2)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j8:asec-mimosas-vs-stade-abidjan",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.600347+00:00",
+      "summary": "J8 asec-mimosas vs stade-abidjan (finished 0-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j8:co-korhogo-vs-afad-plateau",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.600413+00:00",
+      "summary": "J8 co-korhogo vs afad-plateau (finished 1-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j8:es-agboville-vs-us-tchologo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.600175+00:00",
+      "summary": "J8 es-agboville vs us-tchologo (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j8:fc-mouna-vs-soa",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.600381+00:00",
+      "summary": "J8 fc-mouna vs soa (finished 2-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j8:isca-vs-fc-san-pedro",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.600279+00:00",
+      "summary": "J8 isca vs fc-san-pedro (finished 2-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j8:ofc-adiake-vs-stella-club",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.600211+00:00",
+      "summary": "J8 ofc-adiake vs stella-club (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j8:sol-fc-vs-bouake-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain",
+        "3_alias_ou_identite_club_a_approuver"
+      ],
+      "primary_category": "3_alias_ou_identite_club_a_approuver",
+      "collected_at": "2026-12-16T16:43:31.600449+00:00",
+      "summary": "J8 sol-fc vs bouake-fc (finished 1-2)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j8:zoman-fc-vs-yamoussoukro-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-17T11:00:25.883689+00:00",
+      "summary": "J8 zoman-fc vs yamoussoukro-fc (finished 0-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j9:afad-plateau-vs-ofc-adiake",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.599793+00:00",
+      "summary": "J9 afad-plateau vs ofc-adiake (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j9:bouake-fc-vs-es-agboville",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.600085+00:00",
+      "summary": "J9 bouake-fc vs es-agboville (postponed None-None)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j9:fc-mouna-vs-asec-mimosas",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.599829+00:00",
+      "summary": "J9 fc-mouna vs asec-mimosas (finished 0-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j9:fc-san-pedro-vs-yamoussoukro-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-17T11:00:25.883689+00:00",
+      "summary": "J9 fc-san-pedro vs yamoussoukro-fc (finished 1-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j9:isca-vs-co-korhogo",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.600121+00:00",
+      "summary": "J9 isca vs co-korhogo (finished 2-1)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j9:soa-vs-sol-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain",
+        "3_alias_ou_identite_club_a_approuver"
+      ],
+      "primary_category": "3_alias_ou_identite_club_a_approuver",
+      "collected_at": "2026-12-16T16:43:31.599871+00:00",
+      "summary": "J9 soa vs sol-fc (finished 0-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j9:stella-club-vs-stade-abidjan",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.599911+00:00",
+      "summary": "J9 stella-club vs stade-abidjan (finished 2-0)"
+    },
+    {
+      "canonical_id": "match:2026-2027:j9:us-tchologo-vs-zoman-fc",
+      "entity_type": "match",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.599947+00:00",
+      "summary": "J9 us-tchologo vs zoman-fc (postponed None-None)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:adjavoin-kossi-jude",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2025-2026",
+      "quarantine_reason": "Player card tagged only for season(s) ['2024-2025', '2025-2026'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.147715+00:00",
+      "summary": "Adjavoin Kossi Jude (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:agbo-panzo-sedjro-steve-junior",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2024-2025",
+      "quarantine_reason": "Player card tagged only for season(s) ['2024-2025'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.147856+00:00",
+      "summary": "Agbo-Panzo Sedjro Steve Junior (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:bakayoko-yaya",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T17:04:26.147944+00:00",
+      "summary": "Bakayoko Yaya (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:bamba-hamed-abdel-aziz",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2024-2025",
+      "quarantine_reason": "Player card tagged only for season(s) ['2024-2025'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.148019+00:00",
+      "summary": "Bamba Hamed Abdel-Aziz (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:bamba-issiaka-kader",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2025-2026",
+      "quarantine_reason": "Player card tagged only for season(s) ['2025-2026'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.148168+00:00",
+      "summary": "Bamba Issiaka Kader (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:banse-mamoudou",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2025-2026",
+      "quarantine_reason": "Player card tagged only for season(s) ['2025-2026'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.148243+00:00",
+      "summary": "Banse Mamoudou (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:bregui-vianey-arnold-baltimez",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2025-2026",
+      "quarantine_reason": "Player card tagged only for season(s) ['2025-2026'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.148322+00:00",
+      "summary": "Bregui Vianey Arnold Baltimez (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:coulibaly-sanga-topio",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2024-2025",
+      "quarantine_reason": "Player card tagged only for season(s) ['2024-2025'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.148453+00:00",
+      "summary": "Coulibaly Sanga Topio (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:fofana-soulayemane",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2025-2026",
+      "quarantine_reason": "Player card tagged only for season(s) ['2025-2026'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.148524+00:00",
+      "summary": "Fofana Soulayemane (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:jarju-kalilu",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2025-2026",
+      "quarantine_reason": "Player card tagged only for season(s) ['2025-2026'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.148598+00:00",
+      "summary": "Jarju Kalilu (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:kacou-luc-stephane",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2024-2025",
+      "quarantine_reason": "Player card tagged only for season(s) ['2024-2025'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.148667+00:00",
+      "summary": "Kacou Luc Stephane (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:koicou-jean-marc",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T17:04:26.148734+00:00",
+      "summary": "Koicou Jean-Marc (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:konate-abdul-rahmane",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T17:04:26.148821+00:00",
+      "summary": "Konaté Abdul-Rahmane (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:kone-adam",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T17:04:26.148889+00:00",
+      "summary": "Koné Adam (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:kone-ibrahim-riqui",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2024-2025",
+      "quarantine_reason": "Player card tagged only for season(s) ['2024-2025'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.148958+00:00",
+      "summary": "Kone Ibrahim Riqui (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:kouadio-fulgence",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2024-2025",
+      "quarantine_reason": "Player card tagged only for season(s) ['2024-2025'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.149025+00:00",
+      "summary": "Kouadio Fulgence (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:kouassi-koffi-elysee",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2025-2026",
+      "quarantine_reason": "Player card tagged only for season(s) ['2025-2026'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.149128+00:00",
+      "summary": "Kouassi Koffi Elysee (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:lagoue-tiemoko-junior",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2024-2025",
+      "quarantine_reason": "Player card tagged only for season(s) ['2024-2025'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.149202+00:00",
+      "summary": "Lagoue Tiemoko Junior (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:minoungou-benedict",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T17:04:26.149319+00:00",
+      "summary": "Minoungou Benedict (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:okahi-guy-franck",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2024-2025",
+      "quarantine_reason": "Player card tagged only for season(s) ['2024-2025'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.149429+00:00",
+      "summary": "Okahi Guy Franck (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:sanguisso-nabil-ahmed-ibrahim",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2024-2025",
+      "quarantine_reason": "Player card tagged only for season(s) ['2024-2025'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.14954+00:00",
+      "summary": "Sanguisso Nabil Ahmed Ibrahim (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:sanogo-ismaila-abdoul-aziz-razak",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2025-2026",
+      "quarantine_reason": "Player card tagged only for season(s) ['2025-2026'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.149613+00:00",
+      "summary": "Sanogo Ismaila Abdoul Aziz Razak (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:toure-mohamed-junior",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2024-2025",
+      "quarantine_reason": "Player card tagged only for season(s) ['2024-2025'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.149679+00:00",
+      "summary": "Toure Mohamed Junior (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:toure-yomi-junior",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2024-2025",
+      "quarantine_reason": "Player card tagged only for season(s) ['2024-2025'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.149744+00:00",
+      "summary": "Toure Yomi Junior (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:traore-sidiki",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2024-2025",
+      "quarantine_reason": "Player card tagged only for season(s) ['2024-2025'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.149851+00:00",
+      "summary": "Traore Sidiki (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:yoan-franck-amos",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T17:04:26.14992+00:00",
+      "summary": "Yoan Franck Amos (afad-plateau)"
+    },
+    {
+      "canonical_id": "player:2026-2027:afad-plateau:zehi-emmanuel-fabrice",
+      "entity_type": "player",
+      "source": "afad",
+      "validation_status": "rejected",
+      "season_status": "conflicting",
+      "detected_season": "2025-2026",
+      "quarantine_reason": "Player card tagged only for season(s) ['2025-2026'], not requested '2026-2027'",
+      "blocking_codes": [
+        "REJECTED_STATUS",
+        "QUARANTINED_RECORD",
+        "SEASON_CONFLICTING"
+      ],
+      "categories": [
+        "4_saison_absente_incertaine_ou_contradictoire",
+        "5_donnee_rejetee_ou_en_quarantaine"
+      ],
+      "primary_category": "5_donnee_rejetee_ou_en_quarantaine",
+      "collected_at": "2026-12-16T17:04:26.149996+00:00",
+      "summary": "Zehi Emmanuel Fabrice (afad-plateau)"
+    },
+    {
+      "canonical_id": "standing:2026-2027:afad-plateau",
+      "entity_type": "standing",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.592776+00:00",
+      "summary": "#5 afad-plateau (13 pts, 9 MJ)"
+    },
+    {
+      "canonical_id": "standing:2026-2027:asec-mimosas",
+      "entity_type": "standing",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.592839+00:00",
+      "summary": "#6 asec-mimosas (13 pts, 9 MJ)"
+    },
+    {
+      "canonical_id": "standing:2026-2027:bouake-fc",
+      "entity_type": "standing",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.592909+00:00",
+      "summary": "#7 bouake-fc (13 pts, 8 MJ)"
+    },
+    {
+      "canonical_id": "standing:2026-2027:co-korhogo",
+      "entity_type": "standing",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.593494+00:00",
+      "summary": "#14 co-korhogo (8 pts, 9 MJ)"
+    },
+    {
+      "canonical_id": "standing:2026-2027:fc-mouna",
+      "entity_type": "standing",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.593012+00:00",
+      "summary": "#9 fc-mouna (13 pts, 9 MJ)"
+    },
+    {
+      "canonical_id": "standing:2026-2027:fc-san-pedro",
+      "entity_type": "standing",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.593342+00:00",
+      "summary": "#11 fc-san-pedro (10 pts, 9 MJ)"
+    },
+    {
+      "canonical_id": "standing:2026-2027:ofc-adiake",
+      "entity_type": "standing",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.593538+00:00",
+      "summary": "#15 ofc-adiake (6 pts, 9 MJ)"
+    },
+    {
+      "canonical_id": "standing:2026-2027:soa",
+      "entity_type": "standing",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.592723+00:00",
+      "summary": "#4 soa (14 pts, 9 MJ)"
+    },
+    {
+      "canonical_id": "standing:2026-2027:sol-fc",
+      "entity_type": "standing",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING",
+        "PENDING_CLUB_ALIAS"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain",
+        "3_alias_ou_identite_club_a_approuver"
+      ],
+      "primary_category": "3_alias_ou_identite_club_a_approuver",
+      "collected_at": "2026-12-16T16:43:31.593393+00:00",
+      "summary": "#12 sol-fc (10 pts, 9 MJ)"
+    },
+    {
+      "canonical_id": "standing:2026-2027:stella-club",
+      "entity_type": "standing",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.592497+00:00",
+      "summary": "#1 stella-club (16 pts, 9 MJ)"
+    },
+    {
+      "canonical_id": "standing:2026-2027:us-tchologo",
+      "entity_type": "standing",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.593584+00:00",
+      "summary": "#16 us-tchologo (6 pts, 8 MJ)"
+    },
+    {
+      "canonical_id": "standing:2026-2027:yamoussoukro-fc",
+      "entity_type": "standing",
+      "source": "afad",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:32.538166+00:00",
+      "summary": "#8 yamoussoukro-fc (13 pts, 9 MJ)"
+    },
+    {
+      "canonical_id": "standing:2026-2027:zoman-fc",
+      "entity_type": "standing",
+      "source": "10namic",
+      "validation_status": "pending",
+      "season_status": "verified",
+      "detected_season": "2026-2027",
+      "quarantine_reason": null,
+      "blocking_codes": [
+        "NOT_VALIDATED_PENDING"
+      ],
+      "categories": [
+        "1_en_attente_arbitrage_humain"
+      ],
+      "primary_category": "1_en_attente_arbitrage_humain",
+      "collected_at": "2026-12-16T16:43:31.593448+00:00",
+      "summary": "#13 zoman-fc (10 pts, 8 MJ)"
+    }
+  ]
+}

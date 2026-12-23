@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+import json
 import re
 
 from onze_scraper.canonical import (
@@ -19,6 +21,7 @@ from onze_scraper.contracts import (
     CollectionBundle,
     ErrorLogRecord,
     MatchRecord,
+    SeasonProvenance,
     SourcePriority,
     StandingRecord,
     ValidationStatus,
@@ -166,6 +169,11 @@ class TennamicCollector(BaseCollector):
             detection=detection,
             records=[*standings, *clubs, *matches],
         )
+        self.apply_provenance_metadata(
+            [*standings, *clubs, *matches],
+            source_published_at=self.extract_source_published_at(response),
+            last_verified_at=None,
+        )
         bundle.standings.extend(standings)
         bundle.clubs.extend(clubs)
         bundle.matches.extend(matches)
@@ -191,6 +199,52 @@ class TennamicCollector(BaseCollector):
             return "scheduled"
         return "unknown"
 
+    @staticmethod
+    def _extract_rsc_match_metadata(html: str) -> dict[tuple[int | None, str, str], dict[str, str]]:
+        """
+        Extract verifiable ISO `kickoff_at` timestamps from embedded Next.js RSC `"matches":[...]`
+        payloads when present in SSR HTML, without ever inventing missing timestamps.
+        """
+        meta: dict[tuple[int | None, str, str], dict[str, str]] = {}
+        if '"matches":[' not in html and '\\"matches\\":[' not in html:
+            return meta
+        unescaped = html.replace('\\"', '"')
+        decoder = json.JSONDecoder()
+        for match_arr in re.finditer(r'"matches":\[', unescaped):
+            try:
+                arr, _ = decoder.raw_decode(unescaped, match_arr.end() - 1)
+            except (json.JSONDecodeError, ValueError):
+                continue
+            if not isinstance(arr, list):
+                continue
+            for item in arr:
+                if not isinstance(item, dict):
+                    continue
+                comp = item.get("competition")
+                if isinstance(comp, dict) and comp.get("slug") and comp.get("slug") != "ligue-1":
+                    continue
+                home_obj = item.get("home")
+                away_obj = item.get("away")
+                if not isinstance(home_obj, dict) or not isinstance(away_obj, dict):
+                    continue
+                raw_home = str(home_obj.get("name") or "").strip()
+                raw_away = str(away_obj.get("name") or "").strip()
+                if not raw_home or not raw_away:
+                    continue
+                home_slug, _ = normalize_club_name(raw_home)
+                away_slug, _ = normalize_club_name(raw_away)
+                md_val = item.get("matchday")
+                matchday = int(md_val) if isinstance(md_val, int) else parse_optional_int(md_val)
+                raw_kickoff = item.get("kickoff_at")
+                if isinstance(raw_kickoff, str) and raw_kickoff.strip():
+                    candidate_dt = raw_kickoff.strip()
+                    try:
+                        datetime.fromisoformat(candidate_dt.replace("Z", "+00:00"))
+                    except ValueError:
+                        continue
+                    meta[(matchday, home_slug, away_slug)] = {"kickoff_at": candidate_dt}
+        return meta
+
     def parse_competition_html(
         self,
         html: str,
@@ -206,6 +260,19 @@ class TennamicCollector(BaseCollector):
             len(detection.found_seasons) == 1 and detection.detected_season == season
         )
         detected_season = detection.detected_season
+        page_season_status = (
+            detection.verification_status
+            if detected_season == season
+            else ("conflicting" if detection.found_seasons else "unknown")
+        )
+        page_season_prov = SeasonProvenance(
+            normalized_season=detected_season,
+            source=self.source_name,
+            evidence=(detection.evidence[0].get("source") if detection.evidence else "no_season_metadata"),
+            confidence=detection.confidence,
+            verification_status=page_season_status,
+        ).to_dict()
+        rsc_match_meta = self._extract_rsc_match_metadata(html)
 
         standings: list[StandingRecord] = []
         clubs_by_slug: dict[str, ClubRecord] = {}
@@ -267,6 +334,8 @@ class TennamicCollector(BaseCollector):
                         raw_snapshot_hash=snapshot_hash,
                         season_verified=season_verified,
                         detected_season=detected_season,
+                        season_status=page_season_status,
+                        season_provenance=page_season_prov,
                     )
                 )
                 if club_slug not in clubs_by_slug:
@@ -282,6 +351,8 @@ class TennamicCollector(BaseCollector):
                         raw_snapshot_hash=snapshot_hash,
                         season_verified=season_verified,
                         detected_season=detected_season,
+                        season_status=page_season_status,
+                        season_provenance=page_season_prov,
                     )
         elif errors_out is not None:
             errors_out.append(
@@ -296,6 +367,7 @@ class TennamicCollector(BaseCollector):
 
         # 2. Fixtures & Results sections (`<section aria-labelledby="journee-...">`)
         sections = doc.find_all("section")
+        found_matchday_sections = 0
         for section in sections:
             aria = (section.get("aria-labelledby") or "").strip()
             # Never parse an outer wrapper <section> that encloses child matchday sections
@@ -311,6 +383,7 @@ class TennamicCollector(BaseCollector):
             if not aria.startswith("journee-") and "journee" not in strip_accents_and_punct(heading_text):
                 continue
 
+            found_matchday_sections += 1
             aria_md = re.match(r"^journee-(\d+)$", aria)
             md_match = aria_md or re.search(r"(\d+)", heading_text)
             matchday = int(md_match.group(1)) if md_match else None
@@ -363,6 +436,9 @@ class TennamicCollector(BaseCollector):
                 elif center_primary and center_primary not in {"-", "—"}:
                     kickoff_time_label = center_primary
 
+                rsc_info = rsc_match_meta.get((matchday, home_slug, away_slug), {})
+                kickoff_at = rsc_info.get("kickoff_at")
+
                 dedupe_key = make_match_dedupe_key(season, matchday, home_slug, away_slug)
                 payload = {
                     "matchday": matchday,
@@ -373,6 +449,8 @@ class TennamicCollector(BaseCollector):
                     "away_score": away_score,
                     "kickoff_time_label": kickoff_time_label,
                 }
+                if kickoff_at is not None:
+                    payload["kickoff_at"] = kickoff_at
                 matches.append(
                     MatchRecord(
                         source=self.source_name,
@@ -383,6 +461,7 @@ class TennamicCollector(BaseCollector):
                         home_club_name=home_name,
                         away_club_slug=away_slug,
                         away_club_name=away_name,
+                        kickoff_at=kickoff_at,
                         status=status,
                         home_score=home_score,
                         away_score=away_score,
@@ -393,6 +472,14 @@ class TennamicCollector(BaseCollector):
                         raw_snapshot_hash=snapshot_hash,
                         season_verified=season_verified,
                         detected_season=detected_season,
+                        season_status=detection.verification_status if detected_season == season else ("conflicting" if detection.found_seasons else "unknown"),
+                        season_provenance=SeasonProvenance(
+                            normalized_season=detected_season,
+                            source=self.source_name,
+                            evidence=(detection.evidence[0].get("source") if detection.evidence else "no_season_metadata"),
+                            confidence=detection.confidence,
+                            verification_status=detection.verification_status,
+                        ).to_dict(),
                     )
                 )
 
@@ -410,6 +497,19 @@ class TennamicCollector(BaseCollector):
                             raw_snapshot_hash=snapshot_hash,
                             season_verified=season_verified,
                             detected_season=detected_season,
+                            season_status=page_season_status,
+                            season_provenance=page_season_prov,
                         )
+
+        if found_matchday_sections == 0 and errors_out is not None:
+            errors_out.append(
+                ErrorLogRecord(
+                    source=self.source_name,
+                    url=url,
+                    stage="parse",
+                    error_type="MatchesSectionMissing",
+                    error_message="No Ligue 1 matchday sections found on 10NAMIC page",
+                )
+            )
 
         return standings, list(clubs_by_slug.values()), matches

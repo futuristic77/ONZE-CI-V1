@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, ArrowUpRight, Check, Database, MapPin, Palette, ShieldCheck, Sparkles, Users } from 'lucide-react'
 import { useState } from 'react'
+import { DataStatusNotice } from '@/components/data-status-notice'
 import { ClubCrestBadge } from '@/components/onze-visuals'
 import { CARD_FAMILY_LABELS, OnzePlayerCard } from '@/components/player-card'
 import { PlayersHubView } from '@/components/views/players-hub-view'
@@ -17,6 +18,12 @@ export function ClubsDirectoryView() {
 
   return (
     <div className="page-shell" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <DataStatusNotice
+        status="demo"
+        sectionLabel="Annuaire des clubs"
+        detail="Fiches vitrine de démonstration ; les 21 identités canoniques et alias de Ligue 1 sont gouvernés en STAGING."
+        compact
+      />
       <section className="standings-hero-surface onze-ribbons-bg">
         <div className="standings-hero-top">
           <div>

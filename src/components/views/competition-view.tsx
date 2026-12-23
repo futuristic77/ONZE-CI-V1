@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Crown, Trophy } from 'lucide-react'
 import { useState } from 'react'
+import { DataStatusNotice } from '@/components/data-status-notice'
 import { ClubCrestBadge } from '@/components/onze-visuals'
 import { MatchGlassCard } from '@/components/views/matches-view'
 import { CLUBS, FIXTURES, STANDINGS_BY_MODE, getClubBySlug } from '@/lib/onze-data'
@@ -23,6 +24,13 @@ export function CompetitionView() {
 
   return (
     <div className="page-shell competition-shell" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <DataStatusNotice
+        status="demo"
+        sectionLabel="Classement Ligue 1"
+        detail="Ce tableau présente les données de démonstration ONZE CI ; le classement collecté sur 10namic, AFAD et ASEC reste en prévalidation sur STAGING."
+        compact
+      />
+
       {/* SCREEN 2 (1000103113.jpg) & REF-09 STANDINGS HERO + PODIUM + TABLE */}
       <section className="standings-hero-surface onze-ribbons-bg" aria-labelledby="competition-heading">
         <div className="standings-hero-top">

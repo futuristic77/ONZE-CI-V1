@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { AlertCircle, ArrowLeft, ChevronLeft, ChevronRight, Medal, Shield, Trophy } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { DataStatusNotice } from '@/components/data-status-notice'
 import { ClubCrestBadge, IvorianFlag, RadarHexChart } from '@/components/onze-visuals'
 import { OnzePlayerCard } from '@/components/player-card'
 import { PlayerPortraitWithRating } from '@/components/player-rating-lockup'
@@ -140,27 +141,19 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
       </div>
 
       {/* Provenance transparente */}
-      <div
-        className={`onze-provenance-banner ${player.dataOrigin === 'validated_governance' ? 'is-validated' : 'is-demo'}`}
-        role="note"
-      >
-        {player.dataOrigin === 'validated_governance' ? (
-          <>
-            <Shield size={15} className="shrink-0" />
-            <span>
-              <strong>Fiche validée ({player.sourceLabel}) :</strong> seules les données vérifiées sont affichées ; les
-              indicateurs non collectés sont explicitement marqués indisponibles.
-            </span>
-          </>
-        ) : (
-          <>
-            <AlertCircle size={15} className="shrink-0" />
-            <span>
-              <strong>Profil de démonstration ONZE CI :</strong> données illustratives existantes (hors collecte officielle).
-            </span>
-          </>
-        )}
-      </div>
+      {player.dataOrigin === 'validated_governance' ? (
+        <DataStatusNotice
+          status="official_verified"
+          sectionLabel={`Fiche joueur · ${player.sourceLabel}`}
+          detail="Seules les données vérifiées sont affichées ; les statistiques non collectées sont explicitement marquées « Donnée indisponible »."
+        />
+      ) : (
+        <DataStatusNotice
+          status="demo"
+          sectionLabel={`Fiche joueur · ${player.name}`}
+          detail="Données illustratives existantes (hors collecte officielle STAGING)."
+        />
+      )}
 
       {/* HERO JOUEUR : Portrait + Note générale intégrée par typographie + Identité */}
       <section className="onze-profile-hero onze-lg-panel" aria-labelledby="player-name-heading">

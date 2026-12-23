@@ -184,9 +184,9 @@ def _classify_error_anomaly(err: ErrorLogRecord, requested_season: str) -> Anoma
             suggested_action={"action": "inspect_source_health", "retryable": bool(err.retryable)},
         )
 
-    if et in {"SeasonMismatchQuarantine", "SeasonUnverified", "StaleSeasonData"}:
+    if et in {"SeasonMismatchQuarantine", "SeasonUnverified", "SeasonInferredUnconfirmed", "StaleSeasonData"}:
         detected = ctx.get("detected_season") or ctx.get("found_seasons")
-        conf = 0.96 if et == "SeasonMismatchQuarantine" else 0.78
+        conf = 0.96 if et == "SeasonMismatchQuarantine" else (0.84 if et == "SeasonInferredUnconfirmed" else 0.78)
         return AnomalyProposal(
             proposal_id=_make_proposal_id("stale_season_data", requested_season, err.source, f"{et}:{err.url or ''}"),
             season=requested_season,
@@ -236,6 +236,7 @@ def _classify_error_anomaly(err: ErrorLogRecord, requested_season: str) -> Anoma
 
     if et in {
         "MatchAmbiguousStatus",
+        "MatchAmbiguousIdentity",
         "MatchFinishedWithoutScore",
         "MatchScheduledWithScore",
         "MatchPostponedOrCancelledWithScore",
@@ -253,6 +254,21 @@ def _classify_error_anomaly(err: ErrorLogRecord, requested_season: str) -> Anoma
             confidence=0.91,
             evidence=[{"kind": "match_consistency", "error_type": et, "url": err.url, "context": ctx}],
             suggested_action={"action": "keep_pending_until_official_proof", "requires_human_arbitration": True},
+        )
+
+    if et == "PlayerIdentityConflict":
+        return AnomalyProposal(
+            proposal_id=_make_proposal_id("potential_duplicate", requested_season, err.source, f"{et}:{ctx.get('normalized_name') or dedupe_key or err.error_message}"),
+            season=requested_season,
+            entity_type="player",
+            anomaly_type="potential_duplicate",
+            dedupe_key=dedupe_key,
+            source=err.source,
+            title=f"Conflit d'identité joueur multi-clubs ({err.source})",
+            description=err.error_message,
+            confidence=0.86,
+            evidence=[{"kind": "cross_club_player_conflict", "error_type": et, "url": err.url, "context": ctx}],
+            suggested_action={"action": "review_cross_club_player_identity", "never_auto_merge": True},
         )
 
     if et in {"NonAfadClubUrlRejected", "PlayerOwnershipUnverified"}:
@@ -497,6 +513,45 @@ def detect_anomalies(
                         suggested_action={"action": "route_to_arbitration_center"},
                     )
                 )
+
+    # 5b. Cross-club same-name player conflict check across bundles (never auto-merged)
+    cross_club_players: dict[tuple[str, str], list[PlayerRecord]] = defaultdict(list)
+    for bundle in bundles:
+        for p in bundle.players:
+            if p.validation_status == ValidationStatus.REJECTED:
+                continue
+            norm_p = strip_accents_and_punct(p.full_name)
+            if norm_p and (len(norm_p.split()) >= 2 or len(norm_p) >= 5):
+                cross_club_players[(p.season, norm_p)].append(p)
+    for (p_season, norm_p), p_group in cross_club_players.items():
+        clubs_involved = sorted({p.club_slug for p in p_group if p.club_slug})
+        if len(clubs_involved) > 1:
+            _add(
+                AnomalyProposal(
+                    proposal_id=_make_proposal_id("potential_duplicate", p_season, "cross_club", norm_p),
+                    season=p_season,
+                    entity_type="player",
+                    anomaly_type="potential_duplicate",
+                    dedupe_key=p_group[0].dedupe_key,
+                    source=", ".join(sorted({p.source for p in p_group})),
+                    title=f"Homonyme ou transfert joueur potentiel : {p_group[0].full_name}",
+                    description=(
+                        f"Le joueur « {p_group[0].full_name} » apparaît dans plusieurs clubs "
+                        f"({', '.join(clubs_involved)}) pour la saison {p_season}. "
+                        "Arbitrage humain requis ; aucune fusion automatique."
+                    ),
+                    confidence=0.86,
+                    evidence=[
+                        {
+                            "kind": "cross_club_player_conflict",
+                            "normalized_name": norm_p,
+                            "clubs": clubs_involved,
+                            "sources": sorted({p.source for p in p_group}),
+                        }
+                    ],
+                    suggested_action={"action": "review_cross_club_player_identity", "never_auto_merge": True},
+                )
+            )
 
     # 6. Cross-source score discrepancies from reconciliation report
     if report is not None:

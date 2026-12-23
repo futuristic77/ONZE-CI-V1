@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  Building2,
   CheckCircle2,
   Edit3,
   GitMerge,
@@ -12,52 +11,46 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import type {
-  AliasHistoryEntry,
-  CanonicalClubItem,
-  ClubAliasItem,
-  ClubModificationEntry,
-} from '@/lib/admin-types'
+import { useEffect, useMemo, useState } from 'react'
+import type { AdminAuditEntry, CanonicalClubItem, ClubAliasItem } from '@/lib/admin-types'
 
 interface ClubsAliasesPanelProps {
   clubs: CanonicalClubItem[]
-  clubHistory: ClubModificationEntry[]
   aliases: ClubAliasItem[]
-  aliasHistory: AliasHistoryEntry[]
+  auditLogs?: AdminAuditEntry[]
   busy: boolean
-  isReadOnly?: boolean
   onAction: (payload: Record<string, unknown>) => Promise<boolean>
+}
+
+function formatFrenchDate(iso: string | null): string {
+  if (!iso) return '—'
+  const dt = new Date(iso)
+  if (Number.isNaN(dt.getTime())) return iso
+  return dt.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
+}
+
+function renderAliasStatusLabel(status: ClubAliasItem['validationStatus']) {
+  switch (status) {
+    case 'approved':
+      return <span className="text-[11px] font-bold text-[#0EA652]">· Approuvé</span>
+    case 'proposed':
+      return <span className="text-[11px] font-bold text-[#F27D16]">· Proposé</span>
+    case 'rejected':
+      return <span className="text-[11px] font-bold text-[#E53935]">· Rejeté</span>
+    case 'deactivated':
+      return <span className="text-[11px] font-bold text-[#5C645E]">· Désactivé</span>
+  }
 }
 
 export function ClubsAliasesPanel({
   clubs,
-  clubHistory,
   aliases,
-  aliasHistory,
+  auditLogs = [],
   busy,
-  isReadOnly = false,
   onAction,
 }: ClubsAliasesPanelProps) {
   const [search, setSearch] = useState('')
   const [selectedSlug, setSelectedSlug] = useState<string>('sol-fc')
-
-  const [showCreateClub, setShowCreateClub] = useState(false)
-  const [newClubName, setNewClubName] = useState('')
-  const [newClubShort, setNewClubShort] = useState('')
-  const [newClubSlug, setNewClubSlug] = useState('')
-  const [newClubCity, setNewClubCity] = useState('')
-  const [newClubStadium, setNewClubStadium] = useState('')
-  const [newClubReason, setNewClubReason] = useState('')
-
-  const [editingClub, setEditingClub] = useState(false)
-  const [editClubName, setEditClubName] = useState('')
-  const [editClubShort, setEditClubShort] = useState('')
-  const [editClubCity, setEditClubCity] = useState('')
-  const [editClubStadium, setEditClubStadium] = useState('')
-  const [editClubActive, setEditClubActive] = useState(true)
-  const [editClubReason, setEditClubReason] = useState('')
-
   const [newAlias, setNewAlias] = useState('')
   const [newProvenance, setNewProvenance] = useState('afad')
   const [newSample, setNewSample] = useState('')
@@ -68,11 +61,24 @@ export function ClubsAliasesPanel({
   const [editValue, setEditValue] = useState('')
   const [editReason, setEditReason] = useState('')
 
+  // Confirmation non bloquante avant action sensible (rejeter, désactiver, supprimer)
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    action: 'reject_alias' | 'deactivate_alias' | 'delete_alias'
+    alias: ClubAliasItem
+    reason: string
+  } | null>(null)
+
+  // Édition contrôlée des métadonnées autorisées du club canonique
+  const [editingClub, setEditingClub] = useState(false)
+  const [clubOfficialName, setClubOfficialName] = useState('')
+  const [clubShortName, setClubShortName] = useState('')
+  const [clubCity, setClubCity] = useState('')
+  const [clubStadium, setClubStadium] = useState('')
+  const [clubEditReason, setClubEditReason] = useState('')
+
   const [attachSourceLabel, setAttachSourceLabel] = useState('')
   const [attachTargetSlug, setAttachTargetSlug] = useState('sol-fc')
   const [attachReason, setAttachReason] = useState('')
-
-  const disabled = busy || isReadOnly
 
   const aliasesByClub = useMemo(() => {
     const map = new Map<string, ClubAliasItem[]>()
@@ -93,6 +99,7 @@ export function ClubsAliasesPanel({
         club.officialName.toLowerCase().includes(q) ||
         club.shortName.toLowerCase().includes(q) ||
         club.canonicalSlug.toLowerCase().includes(q) ||
+        club.city.toLowerCase().includes(q) ||
         clubAliases.some(
           (a) => a.rawAlias.toLowerCase().includes(q) || a.normalizedAlias.toLowerCase().includes(q),
         )
@@ -105,56 +112,34 @@ export function ClubsAliasesPanel({
   const selectedAliases = aliasesByClub.get(selectedClub?.canonicalSlug ?? '') ?? []
   const pendingProposals = aliases.filter((a) => a.validationStatus === 'proposed')
 
-  function startClubEdit(club: CanonicalClubItem) {
-    setEditingClub(true)
-    setEditClubName(club.officialName)
-    setEditClubShort(club.shortName)
-    setEditClubCity(club.city)
-    setEditClubStadium(club.stadium)
-    setEditClubActive(club.isActive)
-    setEditClubReason('')
-  }
-
-  async function handleCreateClub(e: React.FormEvent) {
-    e.preventDefault()
-    const ok = await onAction({
-      action: 'create_club',
-      canonicalSlug: newClubSlug.trim() || undefined,
-      officialName: newClubName.trim(),
-      shortName: newClubShort.trim(),
-      city: newClubCity.trim() || undefined,
-      stadium: newClubStadium.trim() || undefined,
-      justification: newClubReason.trim() || undefined,
-    })
-    if (ok) {
-      setShowCreateClub(false)
-      setNewClubName('')
-      setNewClubShort('')
-      setNewClubSlug('')
-      setNewClubCity('')
-      setNewClubStadium('')
-      setNewClubReason('')
-    }
-  }
-
-  async function handleUpdateClub(e: React.FormEvent) {
-    e.preventDefault()
+  useEffect(() => {
     if (!selectedClub) return
-    const ok = await onAction({
-      action: 'update_club',
-      canonicalSlug: selectedClub.canonicalSlug,
-      officialName: editClubName.trim(),
-      shortName: editClubShort.trim(),
-      city: editClubCity.trim(),
-      stadium: editClubStadium.trim(),
-      isActive: editClubActive,
-      justification: editClubReason.trim(),
+    setEditingClub(false)
+    setClubOfficialName(selectedClub.officialName)
+    setClubShortName(selectedClub.shortName)
+    setClubCity(selectedClub.city)
+    setClubStadium(selectedClub.stadium)
+    setClubEditReason('')
+    setPendingConfirm(null)
+    setEditingId(null)
+  }, [selectedClub?.canonicalSlug])
+
+  const selectedClubHistory = useMemo(() => {
+    if (!selectedClub) return []
+    const aliasIds = new Set(selectedAliases.map((a) => a.id))
+    return auditLogs.filter((entry) => {
+      if (entry.targetType === 'club' && entry.targetId === selectedClub.canonicalSlug) {
+        return true
+      }
+      if (entry.targetType === 'club_alias') {
+        if (aliasIds.has(entry.targetId)) return true
+        const beforeSlug = entry.beforeState?.canonicalSlug
+        const afterSlug = entry.afterState?.canonicalSlug
+        return beforeSlug === selectedClub.canonicalSlug || afterSlug === selectedClub.canonicalSlug
+      }
+      return false
     })
-    if (ok) {
-      setEditingClub(false)
-      setEditClubReason('')
-    }
-  }
+  }, [auditLogs, selectedAliases, selectedClub])
 
   async function handleAddAlias(e: React.FormEvent) {
     e.preventDefault()
@@ -207,11 +192,41 @@ export function ClubsAliasesPanel({
     }
   }
 
+  async function handleSaveClubIdentity(e: React.FormEvent) {
+    e.preventDefault()
+    if (!selectedClub) return
+    const ok = await onAction({
+      action: 'update_club_identity',
+      canonicalSlug: selectedClub.canonicalSlug,
+      officialName: clubOfficialName.trim(),
+      shortName: clubShortName.trim(),
+      city: clubCity.trim(),
+      stadium: clubStadium.trim(),
+      justification: clubEditReason.trim(),
+    })
+    if (ok) {
+      setEditingClub(false)
+      setClubEditReason('')
+    }
+  }
+
+  async function handleExecutePendingConfirm() {
+    if (!pendingConfirm || pendingConfirm.reason.trim().length < 4) return
+    const ok = await onAction({
+      action: pendingConfirm.action,
+      aliasId: pendingConfirm.alias.id,
+      justification: pendingConfirm.reason.trim(),
+    })
+    if (ok) {
+      setPendingConfirm(null)
+    }
+  }
+
   return (
     <div className="flex flex-col gap-5">
       {/* Pending alias validation queue */}
       {pendingProposals.length > 0 && (
-        <section className="section-card border-l-4 border-l-[#F27D16]">
+        <section className="section-card border border-[#F27D16]/40 bg-[#F27D16]/[0.03]">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
             <div>
               <span className="section-kicker text-[#F27D16]">VALIDATION REQUISE · ALIAS PROPOSÉS</span>
@@ -227,140 +242,99 @@ export function ClubsAliasesPanel({
           <div className="flex flex-col divide-y divide-[rgba(20,23,21,0.08)]">
             {pendingProposals.map((item) => {
               const targetClub = clubs.find((c) => c.canonicalSlug === item.canonicalSlug)
+              const confirmingReject =
+                pendingConfirm?.alias.id === item.id && pendingConfirm.action === 'reject_alias'
               return (
-                <div
-                  key={item.id}
-                  className="py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <strong className="text-sm text-[#141715]">{item.rawAlias}</strong>
-                      <span className="text-xs text-[#5C645E]">→</span>
-                      <span className="text-sm font-semibold text-[#0EA652]">
-                        {targetClub?.officialName ?? item.canonicalSlug} ({item.canonicalSlug})
-                      </span>
+                <div key={item.id} className="py-3 flex flex-col gap-2.5">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong className="text-sm text-[#141715]">{item.rawAlias}</strong>
+                        <span className="text-xs text-[#5C645E]">→</span>
+                        <span className="text-sm font-semibold text-[#0EA652]">
+                          {targetClub?.officialName ?? item.canonicalSlug} ({item.canonicalSlug})
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#5C645E] mt-1 tabular-nums break-words">
+                        Normalisé : <code className="text-[#141715]">{item.normalizedAlias}</code> · Provenance :{' '}
+                        {item.provenance}
+                        {item.sourceSample ? ` · Valeur source : « ${item.sourceSample} »` : ''}
+                        {typeof item.confidence === 'number' ? ` · Confiance : ${Math.round(item.confidence * 100)}%` : ''}
+                      </p>
                     </div>
-                    <p className="text-xs text-[#5C645E] mt-1 tabular-nums">
-                      Normalisé : <code className="text-[#141715]">{item.normalizedAlias}</code> · Provenance :{' '}
-                      {item.provenance}
-                      {item.sourceSample ? ` · Valeur source : « ${item.sourceSample} »` : ''}
-                      {typeof item.confidence === 'number' ? ` · Confiance : ${Math.round(item.confidence * 100)}%` : ''}
-                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          onAction({
+                            action: 'validate_alias',
+                            aliasId: item.id,
+                            justification: `Validation administrateur : ${item.normalizedAlias} → ${item.canonicalSlug}`,
+                          })
+                        }
+                        className="btn-green min-h-[40px] text-xs py-2 px-3 disabled:opacity-50"
+                      >
+                        <CheckCircle2 size={14} />
+                        <span>Valider vers {item.canonicalSlug}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          setPendingConfirm(
+                            confirmingReject
+                              ? null
+                              : {
+                                  action: 'reject_alias',
+                                  alias: item,
+                                  reason: `Proposition rejetée depuis le back-office (${item.normalizedAlias})`,
+                                },
+                          )
+                        }
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[rgba(229,57,53,0.35)] text-xs font-semibold text-[#E53935] bg-white hover:bg-red-50 disabled:opacity-50"
+                      >
+                        <XCircle size={14} />
+                        <span>Rejeter</span>
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={() =>
-                        onAction({
-                          action: 'validate_alias',
-                          aliasId: item.id,
-                          justification: `Validation administrateur : ${item.normalizedAlias} → ${item.canonicalSlug}`,
-                        })
-                      }
-                      className="btn-green text-xs py-2 px-3 disabled:opacity-50"
-                    >
-                      <CheckCircle2 size={14} />
-                      <span>Valider vers {item.canonicalSlug}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={() =>
-                        onAction({
-                          action: 'reject_alias',
-                          aliasId: item.id,
-                          justification: `Proposition rejetée depuis le back-office (${item.normalizedAlias})`,
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[rgba(229,57,53,0.3)] text-xs font-semibold text-[#E53935] hover:bg-red-50 disabled:opacity-50"
-                    >
-                      <XCircle size={14} />
-                      <span>Rejeter</span>
-                    </button>
-                  </div>
+                  {confirmingReject && pendingConfirm && (
+                    <div className="p-3 rounded-lg border border-[#E53935]/30 bg-red-50/70 flex flex-col sm:flex-row sm:items-center gap-2">
+                      <input
+                        type="text"
+                        value={pendingConfirm.reason}
+                        onChange={(e) =>
+                          setPendingConfirm({ ...pendingConfirm, reason: e.target.value })
+                        }
+                        placeholder="Justification du rejet (≥ 4 caractères)"
+                        className="flex-1 min-h-[38px] px-2.5 py-1.5 text-xs rounded border border-[rgba(20,23,21,0.16)] bg-white"
+                      />
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busy || pendingConfirm.reason.trim().length < 4}
+                          onClick={handleExecutePendingConfirm}
+                          className="min-h-[38px] px-3 py-1.5 rounded bg-[#E53935] text-white text-xs font-semibold disabled:opacity-45"
+                        >
+                          Confirmer le rejet
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingConfirm(null)}
+                          className="min-h-[38px] px-3 py-1.5 rounded border border-[rgba(20,23,21,0.16)] bg-white text-xs font-semibold"
+                        >
+                          Annuler
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )
             })}
           </div>
-        </section>
-      )}
-
-      {/* Create Canonical Club Form (collapsible) */}
-      {showCreateClub && (
-        <section className="section-card border-l-4 border-l-[#0EA652]">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <div>
-              <span className="section-kicker">NOUVELLE IDENTITÉ CANONIQUE</span>
-              <h2 className="section-title text-base mt-0.5">Créer un club canonique (anti-doublon actif)</h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowCreateClub(false)}
-              className="text-xs font-semibold text-[#5C645E] hover:text-[#141715]"
-            >
-              Fermer
-            </button>
-          </div>
-          <form onSubmit={handleCreateClub} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <input
-              type="text"
-              required
-              disabled={disabled}
-              value={newClubName}
-              onChange={(e) => setNewClubName(e.target.value)}
-              placeholder="Nom officiel (ex. Bouaké FC)"
-              className="px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-[#F8FAF9]"
-            />
-            <input
-              type="text"
-              required
-              disabled={disabled}
-              value={newClubShort}
-              onChange={(e) => setNewClubShort(e.target.value)}
-              placeholder="Nom court (ex. BOU)"
-              className="px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-[#F8FAF9]"
-            />
-            <input
-              type="text"
-              disabled={disabled}
-              value={newClubSlug}
-              onChange={(e) => setNewClubSlug(e.target.value)}
-              placeholder="Slug canonique (optionnel)"
-              className="px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-[#F8FAF9]"
-            />
-            <input
-              type="text"
-              disabled={disabled}
-              value={newClubCity}
-              onChange={(e) => setNewClubCity(e.target.value)}
-              placeholder="Ville"
-              className="px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-[#F8FAF9]"
-            />
-            <input
-              type="text"
-              disabled={disabled}
-              value={newClubStadium}
-              onChange={(e) => setNewClubStadium(e.target.value)}
-              placeholder="Stade"
-              className="px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-[#F8FAF9]"
-            />
-            <input
-              type="text"
-              disabled={disabled}
-              value={newClubReason}
-              onChange={(e) => setNewClubReason(e.target.value)}
-              placeholder="Justification création"
-              className="px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-[#F8FAF9]"
-            />
-            <div className="sm:col-span-3 flex justify-end">
-              <button type="submit" disabled={disabled} className="btn-green text-xs py-2 px-4 disabled:opacity-45">
-                <Building2 size={14} />
-                <span>Enregistrer le club canonique</span>
-              </button>
-            </div>
-          </form>
         </section>
       )}
 
@@ -374,15 +348,6 @@ export function ClubsAliasesPanel({
                 Clubs Ligue 1 ({filteredClubs.length})
               </h2>
             </div>
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => setShowCreateClub((v) => !v)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0EA652]/10 text-[#003A1F] text-xs font-semibold hover:bg-[#0EA652]/18 disabled:opacity-45"
-            >
-              <Plus size={13} />
-              <span>Nouveau club</span>
-            </button>
           </div>
 
           <label className="relative block mb-3">
@@ -391,8 +356,8 @@ export function ClubsAliasesPanel({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Rechercher un club, slug ou alias (ex. Dabobo, SOL FC)…"
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-[rgba(20,23,21,0.14)] bg-[#F8FAF9] text-[#141715]"
+              placeholder="Rechercher un club, ville, slug ou alias…"
+              className="w-full min-h-[40px] pl-9 pr-3 py-2 text-sm rounded-lg border border-[rgba(20,23,21,0.14)] bg-[#F8FAF9] text-[#141715]"
             />
           </label>
 
@@ -406,24 +371,18 @@ export function ClubsAliasesPanel({
                 <button
                   key={club.canonicalSlug}
                   type="button"
-                  onClick={() => {
-                    setSelectedSlug(club.canonicalSlug)
-                    setEditingClub(false)
-                  }}
-                  className={`w-full text-left py-2.5 px-2.5 rounded-lg transition-colors flex items-center justify-between gap-2 ${
+                  onClick={() => setSelectedSlug(club.canonicalSlug)}
+                  className={`w-full min-h-[44px] text-left py-2.5 px-2.5 rounded-lg transition-colors flex items-center justify-between gap-2 ${
                     isSelected ? 'bg-[#0EA652]/10' : 'hover:bg-[#F5F7F6]'
                   }`}
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-sm text-[#141715] truncate">{club.officialName}</span>
-                      <span className="text-[11px] font-mono text-[#5C645E]">{club.shortName}</span>
-                      {!club.isActive && (
-                        <span className="text-[10px] font-bold uppercase text-[#E53935]">Inactif</span>
-                      )}
+                      <span className="text-[11px] font-mono text-[#5C645E] shrink-0">{club.shortName}</span>
                     </div>
                     <div className="text-xs text-[#5C645E] truncate">
-                      <code>{club.canonicalSlug}</code> · {club.city}
+                      <code>{club.canonicalSlug}</code> · {club.city || 'Ville non renseignée'}
                     </div>
                   </div>
                   <div className="text-right shrink-0 tabular-nums">
@@ -448,28 +407,28 @@ export function ClubsAliasesPanel({
           {selectedClub && (
             <>
               <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[rgba(20,23,21,0.08)]">
-                <div>
-                  <span className="section-kicker">IDENTITÉ CANONIQUE UNIQUE</span>
-                  <h2 className="section-title text-xl mt-0.5">{selectedClub.officialName}</h2>
-                  <p className="text-xs text-[#5C645E] mt-1">
-                    Nom court : <strong className="text-[#141715]">{selectedClub.shortName}</strong> · Slug :{' '}
-                    <code className="text-[#141715]">{selectedClub.canonicalSlug}</code> · {selectedClub.city} ·{' '}
-                    {selectedClub.stadium} · {selectedClub.isActive ? 'Actif' : 'Désactivé'}
+                <div className="min-w-0">
+                  <span className="section-kicker">IDENTITÉ CANONIQUE</span>
+                  <h2 className="section-title text-xl mt-0.5 break-words">{selectedClub.officialName}</h2>
+                  <p className="text-xs text-[#5C645E] mt-1 break-words">
+                    Nom court : <strong className="text-[#141715]">{selectedClub.shortName}</strong> · Slug verrouillé :{' '}
+                    <code className="text-[#141715]">{selectedClub.canonicalSlug}</code> ·{' '}
+                    {selectedClub.city || 'Ville non renseignée'} · {selectedClub.stadium || 'Stade non renseigné'}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    disabled={disabled}
-                    onClick={() => (editingClub ? setEditingClub(false) : startClubEdit(selectedClub))}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[rgba(20,23,21,0.14)] text-xs font-medium text-[#141715] hover:bg-[#F5F7F6] disabled:opacity-45"
+                    disabled={busy}
+                    onClick={() => setEditingClub((v) => !v)}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[rgba(20,23,21,0.16)] bg-white text-xs font-semibold text-[#141715] hover:bg-[#F5F7F6]"
                   >
                     <Edit3 size={13} />
-                    <span>{editingClub ? 'Annuler édition' : 'Modifier ce club'}</span>
+                    <span>{editingClub ? 'Fermer l’édition' : 'Modifier la fiche'}</span>
                   </button>
                   <button
                     type="button"
-                    disabled={disabled}
+                    disabled={busy}
                     onClick={() =>
                       onAction({
                         action: 'merge_clubs',
@@ -477,7 +436,7 @@ export function ClubsAliasesPanel({
                         targetSlug: 'asec-mimosas',
                       })
                     }
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[rgba(20,23,21,0.14)] text-xs font-medium text-[#5C645E] hover:bg-[#F5F7F6] disabled:opacity-45"
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[rgba(20,23,21,0.14)] text-xs font-medium text-[#5C645E] hover:bg-[#F5F7F6]"
                     title="Vérifier le garde-fou anti-fusion automatique"
                   >
                     <GitMerge size={13} />
@@ -486,70 +445,93 @@ export function ClubsAliasesPanel({
                 </div>
               </div>
 
+              {/* Authorized Club Metadata Editor (slug remains immutable) */}
               {editingClub && (
                 <form
-                  onSubmit={handleUpdateClub}
-                  className="p-3.5 rounded-lg border border-[rgba(20,23,21,0.12)] bg-[#F8FAF9] grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                  onSubmit={handleSaveClubIdentity}
+                  className="p-3.5 rounded-lg border border-[#0EA652]/30 bg-[#0EA652]/[0.04] flex flex-col gap-2.5"
                 >
-                  <input
-                    type="text"
-                    required
-                    disabled={disabled}
-                    value={editClubName}
-                    onChange={(e) => setEditClubName(e.target.value)}
-                    placeholder="Nom officiel"
-                    className="px-2.5 py-1.5 text-xs rounded border border-[rgba(20,23,21,0.14)] bg-white"
-                  />
-                  <input
-                    type="text"
-                    required
-                    disabled={disabled}
-                    value={editClubShort}
-                    onChange={(e) => setEditClubShort(e.target.value)}
-                    placeholder="Nom court"
-                    className="px-2.5 py-1.5 text-xs rounded border border-[rgba(20,23,21,0.14)] bg-white"
-                  />
-                  <input
-                    type="text"
-                    disabled={disabled}
-                    value={editClubCity}
-                    onChange={(e) => setEditClubCity(e.target.value)}
-                    placeholder="Ville"
-                    className="px-2.5 py-1.5 text-xs rounded border border-[rgba(20,23,21,0.14)] bg-white"
-                  />
-                  <input
-                    type="text"
-                    disabled={disabled}
-                    value={editClubStadium}
-                    onChange={(e) => setEditClubStadium(e.target.value)}
-                    placeholder="Stade"
-                    className="px-2.5 py-1.5 text-xs rounded border border-[rgba(20,23,21,0.14)] bg-white"
-                  />
-                  <label className="flex items-center gap-2 text-xs text-[#141715]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#003A1F]">
+                      Édition autorisée de l&apos;identité canonique
+                    </span>
+                    <span className="text-[11px] font-medium text-[#5C645E] inline-flex items-center gap-1">
+                      <Lock size={11} /> Slug canonique immuable : <code>{selectedClub.canonicalSlug}</code>
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <label className="flex flex-col gap-1 text-xs">
+                      <span className="font-semibold text-[#5C645E]">Nom officiel</span>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        value={clubOfficialName}
+                        onChange={(e) => setClubOfficialName(e.target.value)}
+                        className="min-h-[38px] px-2.5 py-1.5 rounded border border-[rgba(20,23,21,0.16)] bg-white text-xs"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs">
+                      <span className="font-semibold text-[#5C645E]">Nom court</span>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        value={clubShortName}
+                        onChange={(e) => setClubShortName(e.target.value)}
+                        className="min-h-[38px] px-2.5 py-1.5 rounded border border-[rgba(20,23,21,0.16)] bg-white text-xs"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs">
+                      <span className="font-semibold text-[#5C645E]">Ville</span>
+                      <input
+                        type="text"
+                        value={clubCity}
+                        onChange={(e) => setClubCity(e.target.value)}
+                        className="min-h-[38px] px-2.5 py-1.5 rounded border border-[rgba(20,23,21,0.16)] bg-white text-xs"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs">
+                      <span className="font-semibold text-[#5C645E]">Stade principal</span>
+                      <input
+                        type="text"
+                        value={clubStadium}
+                        onChange={(e) => setClubStadium(e.target.value)}
+                        className="min-h-[38px] px-2.5 py-1.5 rounded border border-[rgba(20,23,21,0.16)] bg-white text-xs"
+                      />
+                    </label>
+                  </div>
+                  <label className="flex flex-col gap-1 text-xs">
+                    <span className="font-semibold text-[#5C645E]">Justification de mise à jour (obligatoire, ≥ 4 car.)</span>
                     <input
-                      type="checkbox"
-                      disabled={disabled}
-                      checked={editClubActive}
-                      onChange={(e) => setEditClubActive(e.target.checked)}
+                      type="text"
+                      required
+                      minLength={4}
+                      value={clubEditReason}
+                      onChange={(e) => setClubEditReason(e.target.value)}
+                      placeholder="Ex. Mise à jour du stade officiel ou normalisation typographique…"
+                      className="min-h-[38px] px-2.5 py-1.5 rounded border border-[rgba(20,23,21,0.16)] bg-white text-xs"
                     />
-                    <span>Club actif dans le référentiel</span>
                   </label>
-                  <input
-                    type="text"
-                    required
-                    disabled={disabled}
-                    value={editClubReason}
-                    onChange={(e) => setEditClubReason(e.target.value)}
-                    placeholder="Justification obligatoire (≥ 4 caractères)"
-                    className="px-2.5 py-1.5 text-xs rounded border border-[rgba(20,23,21,0.14)] bg-white"
-                  />
-                  <div className="sm:col-span-2 flex justify-end">
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingClub(false)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[rgba(20,23,21,0.16)] bg-white text-xs font-semibold"
+                    >
+                      Annuler
+                    </button>
                     <button
                       type="submit"
-                      disabled={disabled || editClubReason.trim().length < 4}
-                      className="btn-green text-xs py-1.5 px-3.5 disabled:opacity-45"
+                      disabled={
+                        busy ||
+                        clubOfficialName.trim().length < 2 ||
+                        clubShortName.trim().length < 2 ||
+                        clubEditReason.trim().length < 4
+                      }
+                      className="btn-green min-h-[38px] text-xs py-1.5 px-4 disabled:opacity-45"
                     >
-                      Enregistrer la modification du club
+                      Enregistrer la fiche club
                     </button>
                   </div>
                 </form>
@@ -563,32 +545,29 @@ export function ClubsAliasesPanel({
                 <div className="divide-y divide-[rgba(20,23,21,0.08)] border border-[rgba(20,23,21,0.09)] rounded-lg bg-[#F8FAF9]/60">
                   {selectedAliases.map((alias) => {
                     const isEditing = editingId === alias.id
+                    const isConfirming = pendingConfirm?.alias.id === alias.id
                     return (
                       <div key={alias.id} className="p-3 flex flex-col gap-2">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-semibold text-sm text-[#141715]">{alias.rawAlias}</span>
-                              <span
-                                className={`text-[11px] font-bold uppercase px-2 py-0.5 rounded ${
-                                  alias.validationStatus === 'approved'
-                                    ? 'bg-[#0EA652]/12 text-[#003A1F]'
-                                    : alias.validationStatus === 'proposed'
-                                      ? 'bg-[#F27D16]/15 text-[#9A4A00]'
-                                      : 'bg-neutral-200 text-neutral-700'
-                                }`}
-                              >
-                                {alias.validationStatus}
-                              </span>
+                              <span className="font-semibold text-sm text-[#141715] break-words">{alias.rawAlias}</span>
+                              {renderAliasStatusLabel(alias.validationStatus)}
                             </div>
-                            <p className="text-xs text-[#5C645E] mt-1 tabular-nums">
+                            <p className="text-xs text-[#5C645E] mt-1 tabular-nums break-words">
                               Normalisé : <code className="text-[#141715]">{alias.normalizedAlias}</code> · Provenance :{' '}
                               {alias.provenance}
                               {alias.sourceSample ? ` · Source brute : « ${alias.sourceSample} »` : ''}
                             </p>
+                            <p className="text-[11px] text-[#5C645E] mt-0.5 tabular-nums">
+                              Créé : {formatFrenchDate(alias.createdAt)}
+                              {alias.decidedAt
+                                ? ` · Décision : ${formatFrenchDate(alias.decidedAt)} (${alias.decidedBy ?? 'admin'})`
+                                : ''}
+                            </p>
                             {alias.deactivationReason && (
                               <p className="text-xs text-[#E53935] mt-1">
-                                Désactivé / rejeté : {alias.deactivationReason}
+                                Motif : {alias.deactivationReason}
                               </p>
                             )}
                           </div>
@@ -597,7 +576,7 @@ export function ClubsAliasesPanel({
                             {alias.validationStatus === 'proposed' && (
                               <button
                                 type="button"
-                                disabled={disabled}
+                                disabled={busy}
                                 onClick={() =>
                                   onAction({
                                     action: 'validate_alias',
@@ -605,7 +584,7 @@ export function ClubsAliasesPanel({
                                     justification: `Validation ${alias.normalizedAlias} → ${selectedClub.canonicalSlug}`,
                                   })
                                 }
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0EA652] text-white text-xs font-semibold hover:bg-[#0b8c45] disabled:opacity-45"
+                                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#0EA652] text-white text-xs font-semibold hover:bg-[#0b8c45]"
                               >
                                 <CheckCircle2 size={12} />
                                 <span>Valider</span>
@@ -613,13 +592,13 @@ export function ClubsAliasesPanel({
                             )}
                             <button
                               type="button"
-                              disabled={disabled}
+                              disabled={busy}
                               onClick={() => {
                                 setEditingId(isEditing ? null : alias.id)
                                 setEditValue(alias.rawAlias)
                                 setEditReason('')
                               }}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[rgba(20,23,21,0.14)] text-xs font-medium text-[#141715] bg-white hover:bg-[#F5F7F6] disabled:opacity-45"
+                              className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[rgba(20,23,21,0.14)] text-xs font-medium text-[#141715] bg-white hover:bg-[#F5F7F6]"
                             >
                               <Edit3 size={12} />
                               <span>Modifier</span>
@@ -627,15 +606,19 @@ export function ClubsAliasesPanel({
                             {alias.validationStatus === 'approved' ? (
                               <button
                                 type="button"
-                                disabled={disabled}
+                                disabled={busy}
                                 onClick={() =>
-                                  onAction({
-                                    action: 'deactivate_alias',
-                                    aliasId: alias.id,
-                                    justification: `Désactivation contrôlée depuis l'administration (${alias.normalizedAlias})`,
-                                  })
+                                  setPendingConfirm(
+                                    isConfirming && pendingConfirm.action === 'deactivate_alias'
+                                      ? null
+                                      : {
+                                          action: 'deactivate_alias',
+                                          alias,
+                                          reason: `Désactivation contrôlée depuis l'administration (${alias.normalizedAlias})`,
+                                        },
+                                  )
                                 }
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[rgba(242,125,22,0.35)] text-xs font-medium text-[#9A4A00] bg-white hover:bg-orange-50 disabled:opacity-45"
+                                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[rgba(242,125,22,0.35)] text-xs font-medium text-[#9A4A00] bg-white hover:bg-orange-50"
                                 title="Désactiver en conservant l'historique"
                               >
                                 <Lock size={12} />
@@ -644,15 +627,19 @@ export function ClubsAliasesPanel({
                             ) : (
                               <button
                                 type="button"
-                                disabled={disabled}
+                                disabled={busy}
                                 onClick={() =>
-                                  onAction({
-                                    action: 'delete_alias',
-                                    aliasId: alias.id,
-                                    justification: `Suppression alias non actif (${alias.normalizedAlias})`,
-                                  })
+                                  setPendingConfirm(
+                                    isConfirming && pendingConfirm.action === 'delete_alias'
+                                      ? null
+                                      : {
+                                          action: 'delete_alias',
+                                          alias,
+                                          reason: `Suppression brouillon / alias non actif (${alias.normalizedAlias})`,
+                                        },
+                                  )
                                 }
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[rgba(229,57,53,0.35)] text-xs font-medium text-[#E53935] bg-white hover:bg-red-50 disabled:opacity-45"
+                                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[rgba(229,57,53,0.35)] text-xs font-medium text-[#E53935] bg-white hover:bg-red-50"
                               >
                                 <Trash2 size={12} />
                                 <span>Supprimer</span>
@@ -661,6 +648,39 @@ export function ClubsAliasesPanel({
                           </div>
                         </div>
 
+                        {isConfirming && pendingConfirm && (
+                          <div className="p-2.5 rounded-lg border border-[#F27D16]/35 bg-[#F27D16]/[0.06] flex flex-col sm:flex-row sm:items-center gap-2">
+                            <input
+                              type="text"
+                              value={pendingConfirm.reason}
+                              onChange={(e) =>
+                                setPendingConfirm({ ...pendingConfirm, reason: e.target.value })
+                              }
+                              placeholder="Justification (≥ 4 caractères)"
+                              className="flex-1 min-h-[36px] px-2.5 py-1 text-xs rounded border border-[rgba(20,23,21,0.16)] bg-white"
+                            />
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={busy || pendingConfirm.reason.trim().length < 4}
+                                onClick={handleExecutePendingConfirm}
+                                className="min-h-[36px] px-3 py-1 rounded bg-[#E53935] text-white text-xs font-semibold disabled:opacity-45"
+                              >
+                                {pendingConfirm.action === 'deactivate_alias'
+                                  ? 'Confirmer désactivation'
+                                  : 'Confirmer suppression'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingConfirm(null)}
+                                className="min-h-[36px] px-2.5 py-1 rounded border border-[rgba(20,23,21,0.16)] bg-white text-xs font-semibold"
+                              >
+                                Annuler
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
                         {isEditing && (
                           <div className="mt-2 pt-2 border-t border-[rgba(20,23,21,0.08)] flex flex-col sm:flex-row gap-2">
                             <input
@@ -668,20 +688,20 @@ export function ClubsAliasesPanel({
                               value={editValue}
                               onChange={(e) => setEditValue(e.target.value)}
                               placeholder="Nouveau libellé alias"
-                              className="flex-1 px-2.5 py-1.5 text-xs rounded border border-[rgba(20,23,21,0.16)] bg-white"
+                              className="flex-1 min-h-[38px] px-2.5 py-1.5 text-xs rounded border border-[rgba(20,23,21,0.16)] bg-white"
                             />
                             <input
                               type="text"
                               value={editReason}
                               onChange={(e) => setEditReason(e.target.value)}
                               placeholder="Justification (obligatoire)"
-                              className="flex-1 px-2.5 py-1.5 text-xs rounded border border-[rgba(20,23,21,0.16)] bg-white"
+                              className="flex-1 min-h-[38px] px-2.5 py-1.5 text-xs rounded border border-[rgba(20,23,21,0.16)] bg-white"
                             />
                             <button
                               type="button"
-                              disabled={disabled || editValue.trim().length < 2 || editReason.trim().length < 4}
+                              disabled={busy || editValue.trim().length < 2 || editReason.trim().length < 4}
                               onClick={() => handleSaveEdit(alias.id)}
-                              className="btn-green text-xs py-1.5 px-3 disabled:opacity-40"
+                              className="btn-green min-h-[38px] text-xs py-1.5 px-3 disabled:opacity-40"
                             >
                               Enregistrer
                             </button>
@@ -690,6 +710,36 @@ export function ClubsAliasesPanel({
                       </div>
                     )
                   })}
+                  {selectedAliases.length === 0 && (
+                    <div className="p-4 text-xs text-[#5C645E]">
+                      Aucun alias dynamique enregistré pour {selectedClub.officialName}.
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Per-club modification history */}
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#5C645E] mb-2 flex items-center gap-1.5">
+                  <History size={13} /> Historique des modifications ({selectedClubHistory.length})
+                </h3>
+                <div className="divide-y divide-[rgba(20,23,21,0.08)] border border-[rgba(20,23,21,0.09)] rounded-lg bg-white max-h-[210px] overflow-y-auto">
+                  {selectedClubHistory.map((h) => (
+                    <div key={h.id} className="p-2.5 text-xs flex flex-col gap-0.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                        <strong className="text-[#141715]">{h.action}</strong>
+                        <span className="text-[11px] text-[#5C645E]">{formatFrenchDate(h.createdAt)}</span>
+                      </div>
+                      <div className="text-[11px] text-[#5C645E]">
+                        {h.actorEmail ?? h.actorId} — {h.justification}
+                      </div>
+                    </div>
+                  ))}
+                  {selectedClubHistory.length === 0 && (
+                    <div className="p-3 text-xs text-[#5C645E]">
+                      Aucune modification récente enregistrée sur ce club dans le journal d&apos;audit.
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -698,7 +748,7 @@ export function ClubsAliasesPanel({
                 onSubmit={handleAddAlias}
                 className="p-3.5 rounded-lg border border-[rgba(20,23,21,0.1)] bg-[#F8FAF9] flex flex-col gap-2.5"
               >
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-[#141715]">
                     Ajouter un alias pour {selectedClub.officialName}
                   </span>
@@ -708,27 +758,24 @@ export function ClubsAliasesPanel({
                   <input
                     type="text"
                     required
-                    disabled={disabled}
                     value={newAlias}
                     onChange={(e) => setNewAlias(e.target.value)}
                     placeholder="Libellé observé (ex. Stars Olympic Abobo)"
-                    className="px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-white"
+                    className="min-h-[40px] px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-white"
                   />
                   <input
                     type="text"
-                    disabled={disabled}
                     value={newSample}
                     onChange={(e) => setNewSample(e.target.value)}
                     placeholder="Valeur source originale (optionnel)"
-                    className="px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-white"
+                    className="min-h-[40px] px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-white"
                   />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <select
-                    disabled={disabled}
                     value={newProvenance}
                     onChange={(e) => setNewProvenance(e.target.value)}
-                    className="px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-white"
+                    className="min-h-[40px] px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-white"
                   >
                     <option value="afad">Provenance : AFAD</option>
                     <option value="10namic">Provenance : 10NAMIC</option>
@@ -736,28 +783,26 @@ export function ClubsAliasesPanel({
                     <option value="manual_admin">Provenance : Saisie admin</option>
                   </select>
                   <select
-                    disabled={disabled}
                     value={newStatus}
                     onChange={(e) => setNewStatus(e.target.value as 'approved' | 'proposed')}
-                    className="px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-white"
+                    className="min-h-[40px] px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-white"
                   >
                     <option value="approved">Statut : Approuvé immédiatement</option>
                     <option value="proposed">Statut : Proposition à valider</option>
                   </select>
                   <input
                     type="text"
-                    disabled={disabled}
                     value={newReason}
                     onChange={(e) => setNewReason(e.target.value)}
                     placeholder="Note / preuve source"
-                    className="px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-white"
+                    className="min-h-[40px] px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-white"
                   />
                 </div>
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    disabled={disabled || !newAlias.trim()}
-                    className="btn-green text-xs py-2 px-4 disabled:opacity-45"
+                    disabled={busy || !newAlias.trim()}
+                    className="btn-green min-h-[40px] text-xs py-2 px-4"
                   >
                     <Plus size={14} />
                     <span>Ajouter l&apos;alias</span>
@@ -787,17 +832,15 @@ export function ClubsAliasesPanel({
           <input
             type="text"
             required
-            disabled={disabled}
             value={attachSourceLabel}
             onChange={(e) => setAttachSourceLabel(e.target.value)}
             placeholder="Libellé source brut à rattacher"
-            className="px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-[#F8FAF9]"
+            className="min-h-[40px] px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-[#F8FAF9]"
           />
           <select
-            disabled={disabled}
             value={attachTargetSlug}
             onChange={(e) => setAttachTargetSlug(e.target.value)}
-            className="px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-[#F8FAF9]"
+            className="min-h-[40px] px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-[#F8FAF9]"
           >
             {clubs.map((c) => (
               <option key={c.canonicalSlug} value={c.canonicalSlug}>
@@ -807,71 +850,21 @@ export function ClubsAliasesPanel({
           </select>
           <input
             type="text"
-            disabled={disabled}
             value={attachReason}
             onChange={(e) => setAttachReason(e.target.value)}
             placeholder="Justification du rattachement"
-            className="px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-[#F8FAF9]"
+            className="min-h-[40px] px-3 py-2 text-xs rounded-lg border border-[rgba(20,23,21,0.14)] bg-[#F8FAF9]"
           />
           <button
             type="submit"
-            disabled={disabled || !attachSourceLabel.trim()}
-            className="btn-green text-xs py-2 px-4 justify-center disabled:opacity-45"
+            disabled={busy || !attachSourceLabel.trim()}
+            className="btn-green min-h-[40px] text-xs py-2 px-4 justify-center"
           >
             <AlertTriangle size={14} />
             <span>Rattacher l&apos;alias</span>
           </button>
         </form>
       </section>
-
-      {/* Modification History for Clubs & Aliases */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <section className="section-card">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[#5C645E] mb-2 flex items-center gap-1.5">
-            <History size={13} /> Historique des clubs ({clubHistory.length})
-          </h3>
-          <div className="divide-y divide-[rgba(20,23,21,0.08)] border border-[rgba(20,23,21,0.09)] rounded-lg bg-white max-h-60 overflow-y-auto">
-            {clubHistory.map((h) => (
-              <div key={h.id} className="p-2.5 text-xs">
-                <div className="flex items-center justify-between font-semibold text-[#141715]">
-                  <span>
-                    {h.action} · <code>{h.canonicalSlug}</code>
-                  </span>
-                  <span className="text-[11px] text-[#5C645E] tabular-nums">{h.createdAt}</span>
-                </div>
-                <div className="text-[11px] text-[#5C645E] mt-0.5">{h.actor}</div>
-                <div className="text-xs text-[#141715] mt-1">{h.justification}</div>
-              </div>
-            ))}
-            {clubHistory.length === 0 && (
-              <div className="p-3 text-xs text-[#5C645E]">Aucune modification manuelle de club enregistrée.</div>
-            )}
-          </div>
-        </section>
-
-        <section className="section-card">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[#5C645E] mb-2 flex items-center gap-1.5">
-            <History size={13} /> Historique des décisions d&apos;alias ({aliasHistory.length})
-          </h3>
-          <div className="divide-y divide-[rgba(20,23,21,0.08)] border border-[rgba(20,23,21,0.09)] rounded-lg bg-white max-h-60 overflow-y-auto">
-            {aliasHistory.map((h) => (
-              <div key={h.id} className="p-2.5 text-xs">
-                <div className="flex items-center justify-between font-semibold text-[#141715]">
-                  <span>
-                    {h.action} · <code>{h.normalizedAlias}</code> → <code>{h.canonicalSlug}</code>
-                  </span>
-                  <span className="text-[11px] text-[#5C645E] tabular-nums">{h.createdAt}</span>
-                </div>
-                <div className="text-[11px] text-[#5C645E] mt-0.5">{h.actorEmail ?? h.actorId}</div>
-                <div className="text-xs text-[#141715] mt-1">{h.reason}</div>
-              </div>
-            ))}
-            {aliasHistory.length === 0 && (
-              <div className="p-3 text-xs text-[#5C645E]">Aucune décision d&apos;alias enregistrée pour le moment.</div>
-            )}
-          </div>
-        </section>
-      </div>
     </div>
   )
 }

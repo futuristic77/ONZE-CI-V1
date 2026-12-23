@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, CalendarDays, Check, Clock3, ShieldCheck, Sparkles, Users } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
+import { DataStatusNotice } from '@/components/data-status-notice'
 import { AnimatedNumber, staggerStyle } from '@/components/motion-primitives'
 import {
   BenchTwoColumns,
@@ -386,6 +387,13 @@ export function MatchesView() {
 
   return (
     <div className="page-shell" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <DataStatusNotice
+        status="demo"
+        sectionLabel="Matchs · Calendrier & Résultats"
+        detail="Les rencontres affichées ici relèvent du jeu de démonstration ; les scores collectés en STAGING restent isolés jusqu'à arbitrage éditorial."
+        compact
+      />
+
       {/* REF-08 HERO MATCH LIQUID GLASS + 5 STATUS CARDS (file_000000003fac81f4abe4a1a73e3c0b25~2.jpg) */}
       <MatchHeroLiquidGlass match={activeHero} footerSlot={statesRow} />
 
@@ -528,6 +536,13 @@ export function MatchDetailView({ matchId }: { matchId: string }) {
 
   return (
     <div className="page-shell match-detail-shell">
+      <DataStatusNotice
+        status="demo"
+        sectionLabel="Fiche de match"
+        detail="Compositions, chronologie et statistiques détaillées affichées en démonstration ; en mode réel gratuit, les statistiques détaillées non fournies par la source sont marquées « Donnée indisponible »."
+        compact
+      />
+
       <MatchVsHeaderCard
         match={match}
         homeClub={homeClub}

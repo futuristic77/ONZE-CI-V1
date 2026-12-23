@@ -99,6 +99,12 @@ class LocalJsonStagingStorage:
                 "divergent_count": report.divergent_count,
                 "pending_review_count": report.pending_review_count,
                 "validated_count": report.validated_count,
+                "anomalies_count": getattr(report, "anomalies_count", 0),
+                "season_summary": getattr(report, "season_summary", {}),
+                "source_outcomes": report.source_outcomes,
+                "freshness_summary": getattr(report, "freshness_summary", {}),
+                "cadence_summary": getattr(report, "cadence_summary", {}),
+                "alerts": getattr(report, "alerts", []),
             },
             "raw_snapshots": [],
             "staging_clubs": [],
@@ -700,17 +706,36 @@ class SupabasePostgRESTStorage:
             )
             if run_id:
                 q = urllib.parse.urlencode({"id": f"eq.{run_id}"})
+                run_patch: dict[str, Any] = {
+                    "status": final_status,
+                    "finished_at": utc_now_iso(),
+                    "raw_snapshots_count": result.snapshots_saved,
+                    "staged_records_count": result.staging_records_saved,
+                    "discrepancies_count": result.discrepancies_saved,
+                    "errors_count": result.errors_saved,
+                }
+                if (
+                    report.source_outcomes
+                    or report.duplicates_collapsed
+                    or getattr(report, "season_summary", None)
+                    or getattr(report, "anomalies_count", 0)
+                    or getattr(report, "freshness_summary", None)
+                    or getattr(report, "cadence_summary", None)
+                    or getattr(report, "alerts", None)
+                ):
+                    run_patch["metadata"] = {
+                        "source_outcomes": report.source_outcomes,
+                        "duplicates_collapsed": report.duplicates_collapsed,
+                        "anomalies_count": getattr(report, "anomalies_count", 0),
+                        "season_summary": getattr(report, "season_summary", {}),
+                        "freshness_summary": getattr(report, "freshness_summary", {}),
+                        "cadence_summary": getattr(report, "cadence_summary", {}),
+                        "alerts": getattr(report, "alerts", []),
+                    }
                 self._request(
                     "PATCH",
                     f"ingest_runs?{q}",
-                    payload={
-                        "status": final_status,
-                        "finished_at": utc_now_iso(),
-                        "raw_snapshots_count": result.snapshots_saved,
-                        "staged_records_count": result.staging_records_saved,
-                        "discrepancies_count": result.discrepancies_saved,
-                        "errors_count": result.errors_saved,
-                    },
+                    payload=run_patch,
                     prefer="return=minimal",
                 )
                 result.run_status = final_status

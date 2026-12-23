@@ -11,7 +11,7 @@ export function getSupabaseBrowserClient(): SupabaseClient {
   const publishableKey = import.meta.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 
   if (!url || !publishableKey) {
-    throw new Error('Configuration Supabase manquante : VITE_SUPABASE_URL et VITE_SUPABASE_PUBLISHABLE_KEY sont requises.')
+    throw new Error('Configuration Supabase manquante : NEXT_PUBLIC_SUPABASE_URL et NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY sont requises.')
   }
 
   browserClient ??= createClient(url, publishableKey, {

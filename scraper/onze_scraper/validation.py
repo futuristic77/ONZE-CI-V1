@@ -12,6 +12,7 @@ from onze_scraper.contracts import (
     CollectionBundle,
     ErrorLogRecord,
     MatchRecord,
+    SeasonProvenance,
     StandingRecord,
     ValidationStatus,
 )
@@ -27,6 +28,8 @@ class SeasonDetectionResult:
     found_seasons: list[str] = field(default_factory=list)
     evidence: list[dict[str, str]] = field(default_factory=list)
     taxonomy_seasons: list[str] = field(default_factory=list)
+    verification_status: str = "unknown"  # verified | inferred | unknown | conflicting
+    confidence: float = 0.0
 
 
 def _valid_season_pair(start_year: str, end_year: str) -> str | None:
@@ -34,6 +37,111 @@ def _valid_season_pair(start_year: str, end_year: str) -> str | None:
     if y2 != y1 + 1:
         return None
     return f"{y1}-{y2}"
+
+
+def normalize_season_label(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    m = SEASON_PAIR_RE.search(raw)
+    if not m:
+        return None
+    return _valid_season_pair(m.group(1), m.group(2))
+
+
+def season_window_for_date(iso_date: str | None) -> str | None:
+    """
+    Map an ISO kickoff timestamp onto its Ivorian Ligue 1 sporting calendar window
+    (July YYYY through June YYYY+1). Never invents dates.
+    """
+    if not iso_date:
+        return None
+    try:
+        dt = datetime.fromisoformat(iso_date.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    start_year = dt.year if dt.month >= 7 else dt.year - 1
+    return f"{start_year}-{start_year + 1}"
+
+
+def infer_season_from_kickoff_dates(
+    dates: Iterable[str | None],
+    requested_season: str,
+    *,
+    source_tag: str = "kickoff_date_window",
+) -> SeasonDetectionResult:
+    """
+    Infer season strictly from verifiable fixture kickoff timestamps when page headings
+    omit an explicit YYYY-YYYY season tag.
+    - Returns `inferred` (never `verified`) when >=1 valid date falls inside one window matching `requested_season`.
+    - Returns `conflicting` when dates span multiple seasons or belong to a different season.
+    - Returns `unknown` when no valid kickoff date is available.
+    """
+    valid_dates: list[str] = []
+    windows: list[str] = []
+    for raw_dt in dates:
+        if not raw_dt:
+            continue
+        win = season_window_for_date(raw_dt)
+        if win is None:
+            continue
+        valid_dates.append(raw_dt[:10])
+        if win not in windows:
+            windows.append(win)
+
+    if not windows:
+        return SeasonDetectionResult(
+            detected_season=None,
+            found_seasons=[],
+            evidence=[],
+            verification_status="unknown",
+            confidence=0.0,
+        )
+
+    min_d, max_d = min(valid_dates), max(valid_dates)
+    if len(windows) > 1:
+        return SeasonDetectionResult(
+            detected_season=None,
+            found_seasons=windows,
+            evidence=[
+                {
+                    "source": source_tag,
+                    "season": ",".join(windows),
+                    "text": f"{len(valid_dates)} date(s) spanning {windows} ({min_d}..{max_d})",
+                }
+            ],
+            verification_status="conflicting",
+            confidence=0.92,
+        )
+
+    inferred_season = windows[0]
+    if inferred_season != requested_season:
+        return SeasonDetectionResult(
+            detected_season=inferred_season,
+            found_seasons=[inferred_season],
+            evidence=[
+                {
+                    "source": source_tag,
+                    "season": inferred_season,
+                    "text": f"{len(valid_dates)} date(s) in {inferred_season} ({min_d}..{max_d})",
+                }
+            ],
+            verification_status="conflicting",
+            confidence=0.92,
+        )
+
+    return SeasonDetectionResult(
+        detected_season=inferred_season,
+        found_seasons=[inferred_season],
+        evidence=[
+            {
+                "source": source_tag,
+                "season": inferred_season,
+                "text": f"{len(valid_dates)} date(s) [{min_d}..{max_d}]",
+            }
+        ],
+        verification_status="inferred",
+        confidence=0.85,
+    )
 
 
 def extract_html_season_info(html: str, *, url: str = "") -> SeasonDetectionResult:
@@ -100,12 +208,31 @@ def extract_html_season_info(html: str, *, url: str = "") -> SeasonDetectionResu
                 _record_season(norm, "json:ligue-1", ligue1_json.group(0))
 
     detected = found_order[0] if len(found_order) == 1 else None
+    if len(found_order) > 1:
+        ver_status = "conflicting"
+        conf = 0.95
+    elif detected is not None:
+        ver_status = "verified"
+        conf = 1.0
+    else:
+        ver_status = "unknown"
+        conf = 0.0
+
     return SeasonDetectionResult(
         detected_season=detected,
         found_seasons=found_order,
         evidence=evidence,
         taxonomy_seasons=taxonomy_seasons,
+        verification_status=ver_status,
+        confidence=conf,
     )
+
+
+def _summarize_evidence(detection: SeasonDetectionResult) -> str:
+    if not detection.evidence:
+        return "no_season_metadata"
+    parts = [f"{ev.get('source', 'html')}:{ev.get('text', '')[:60]}" for ev in detection.evidence[:2]]
+    return " | ".join(parts)
 
 
 def apply_page_season_verification(
@@ -117,14 +244,17 @@ def apply_page_season_verification(
     records: Iterable[object],
 ) -> str:
     """
-    Compare detected page season against `--season`, updating record provenance,
-    quarantining contradictions, and blocking promotion if unverified.
-    Returns `"verified" | "unverified" | "contradictory"`.
+    Compare detected page season against `--season`, updating record provenance
+    (`verified | inferred | unknown | conflicting`), quarantining contradictions,
+    and blocking auto-promotion unless `verified`.
+    Returns legacy status `"verified" | "unverified" | "contradictory"` for compatibility.
     """
     rec_list = list(records)
+    evidence_str = _summarize_evidence(detection)
 
     if len(detection.found_seasons) > 1:
         status = "contradictory"
+        gov_status = "conflicting"
         reason = (
             f"Contradictory/ambiguous seasons {detection.found_seasons} detected in HTML for {url} "
             f"(requested '{requested_season}')"
@@ -132,6 +262,19 @@ def apply_page_season_verification(
         for rec in rec_list:
             setattr(rec, "season_verified", False)
             setattr(rec, "detected_season", None)
+            setattr(rec, "season_status", "conflicting")
+            setattr(
+                rec,
+                "season_provenance",
+                SeasonProvenance(
+                    normalized_season=None,
+                    source=bundle.source,
+                    evidence=evidence_str,
+                    confidence=detection.confidence or 0.95,
+                    collected_at=getattr(rec, "collected_at", ""),
+                    verification_status="conflicting",
+                ).to_dict(),
+            )
             setattr(rec, "validation_status", ValidationStatus.REJECTED)
             setattr(rec, "quarantine_reason", reason)
         bundle.errors.append(
@@ -145,16 +288,32 @@ def apply_page_season_verification(
                     "requested_season": requested_season,
                     "found_seasons": detection.found_seasons,
                     "evidence": detection.evidence,
+                    "season_status": "conflicting",
                     "quarantined": True,
                 },
             )
         )
     elif detection.detected_season is None:
         status = "unverified"
+        gov_status = "unknown"
         reason = f"No confirmable season metadata found on {url} for requested season '{requested_season}'"
         for rec in rec_list:
-            setattr(rec, "season_verified", False)
-            setattr(rec, "detected_season", None)
+            # Preserve per-record conflicting/verified status when a collector tagged individual cards (e.g. AFAD)
+            if getattr(rec, "season_status", "unknown") == "unknown":
+                setattr(rec, "season_verified", False)
+                setattr(rec, "detected_season", None)
+                setattr(
+                    rec,
+                    "season_provenance",
+                    SeasonProvenance(
+                        normalized_season=None,
+                        source=bundle.source,
+                        evidence="no_season_metadata",
+                        confidence=0.0,
+                        collected_at=getattr(rec, "collected_at", ""),
+                        verification_status="unknown",
+                    ).to_dict(),
+                )
         bundle.errors.append(
             ErrorLogRecord(
                 source=bundle.source,
@@ -165,12 +324,14 @@ def apply_page_season_verification(
                 context={
                     "requested_season": requested_season,
                     "found_seasons": [],
+                    "season_status": "unknown",
                     "blocks_promotion": True,
                 },
             )
         )
     elif detection.detected_season != requested_season:
         status = "contradictory"
+        gov_status = "conflicting"
         reason = (
             f"Page HTML declares season '{detection.detected_season}' which contradicts "
             f"requested --season '{requested_season}'"
@@ -178,6 +339,19 @@ def apply_page_season_verification(
         for rec in rec_list:
             setattr(rec, "season_verified", False)
             setattr(rec, "detected_season", detection.detected_season)
+            setattr(rec, "season_status", "conflicting")
+            setattr(
+                rec,
+                "season_provenance",
+                SeasonProvenance(
+                    normalized_season=detection.detected_season,
+                    source=bundle.source,
+                    evidence=evidence_str,
+                    confidence=detection.confidence or 0.95,
+                    collected_at=getattr(rec, "collected_at", ""),
+                    verification_status="conflicting",
+                ).to_dict(),
+            )
             setattr(rec, "validation_status", ValidationStatus.REJECTED)
             setattr(rec, "quarantine_reason", reason)
         bundle.errors.append(
@@ -191,30 +365,98 @@ def apply_page_season_verification(
                     "requested_season": requested_season,
                     "detected_season": detection.detected_season,
                     "evidence": detection.evidence,
+                    "season_status": "conflicting",
                     "quarantined": True,
+                },
+            )
+        )
+    elif detection.verification_status == "inferred":
+        status = "unverified"
+        gov_status = "inferred"
+        reason = (
+            f"Season '{detection.detected_season}' inferred from factual clues on {url} "
+            f"({evidence_str}); confirmation required before validation."
+        )
+        for rec in rec_list:
+            setattr(rec, "season_verified", False)
+            setattr(rec, "detected_season", detection.detected_season)
+            setattr(rec, "season_status", "inferred")
+            setattr(
+                rec,
+                "season_provenance",
+                SeasonProvenance(
+                    normalized_season=detection.detected_season,
+                    source=bundle.source,
+                    evidence=evidence_str,
+                    confidence=detection.confidence or 0.85,
+                    collected_at=getattr(rec, "collected_at", ""),
+                    verification_status="inferred",
+                ).to_dict(),
+            )
+        bundle.errors.append(
+            ErrorLogRecord(
+                source=bundle.source,
+                url=url,
+                stage="parse",
+                error_type="SeasonInferredUnconfirmed",
+                error_message=reason,
+                context={
+                    "requested_season": requested_season,
+                    "detected_season": detection.detected_season,
+                    "found_seasons": detection.found_seasons,
+                    "evidence": detection.evidence,
+                    "season_status": "inferred",
+                    "confidence": detection.confidence or 0.85,
+                    "blocks_promotion": True,
                 },
             )
         )
     else:
         status = "verified"
+        gov_status = "verified"
         for rec in rec_list:
             setattr(rec, "season_verified", True)
             setattr(rec, "detected_season", detection.detected_season)
+            setattr(rec, "season_status", "verified")
+            setattr(
+                rec,
+                "season_provenance",
+                SeasonProvenance(
+                    normalized_season=detection.detected_season,
+                    source=bundle.source,
+                    evidence=evidence_str,
+                    confidence=detection.confidence or 1.0,
+                    collected_at=getattr(rec, "collected_at", ""),
+                    verification_status="verified",
+                ).to_dict(),
+            )
 
     # Roll up strictest season status on bundle
     if status == "contradictory" or bundle.season_verification_status == "contradictory":
         bundle.season_verification_status = "contradictory"
+        bundle.season_governance_status = "conflicting"
         if detection.detected_season and detection.detected_season != requested_season:
             bundle.detected_season = detection.detected_season
     elif status == "unverified":
         if bundle.season_verification_status != "contradictory":
             bundle.season_verification_status = "unverified"
+        if bundle.season_governance_status != "conflicting":
+            if not bundle.season_diagnostics.get("pages"):
+                bundle.season_governance_status = gov_status
+            elif gov_status == "unknown":
+                bundle.season_governance_status = "unknown"
+            elif bundle.season_governance_status == "verified":
+                bundle.season_governance_status = "inferred"
+            if detection.detected_season and bundle.detected_season is None:
+                bundle.detected_season = detection.detected_season
     else:
         if bundle.season_verification_status != "contradictory" and not bundle.season_diagnostics.get("pages"):
             bundle.season_verification_status = "verified"
+            bundle.season_governance_status = "verified"
             bundle.detected_season = detection.detected_season
         elif bundle.season_verification_status == "verified":
             bundle.detected_season = detection.detected_season
+            bundle.season_governance_status = "verified"
 
     pages = bundle.season_diagnostics.setdefault("pages", [])
     pages.append(
@@ -224,6 +466,8 @@ def apply_page_season_verification(
             "detected_season": detection.detected_season,
             "found_seasons": detection.found_seasons,
             "status": status,
+            "season_governance_status": gov_status,
+            "confidence": detection.confidence,
             "evidence": detection.evidence,
         }
     )
