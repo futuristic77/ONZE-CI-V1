@@ -14,11 +14,14 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { DataStatusNotice } from '@/components/data-status-notice'
 import { ClubCrestBadge } from '@/components/onze-visuals'
 import { PlayerPortraitWithRating } from '@/components/player-rating-lockup'
 import { CLUBS } from '@/lib/onze-data'
+import { usePublishedOverlay } from '@/lib/published-context'
+import { adaptPublishedPlayerToPublicRecord, resolveMergedClub } from '@/lib/published-merge'
+import { computePlayerEvaluation } from '@/lib/player-rating'
 import {
   DEFAULT_SEASON,
   filterAndSortDirectory,
@@ -69,6 +72,7 @@ function ClubBadgeMini({ player }: { player: PublicPlayerRecord }) {
     <span className="onze-player-club-inline">
       <ClubCrestBadge
         club={{
+          slug: player.clubSlug,
           name: player.clubName,
           shortName: player.clubShortName,
           primaryColor: player.clubPrimaryColor,
@@ -162,6 +166,8 @@ function LeaderPodiumSpotlight({
 
         <div className="onze-leader-visual">
           <PlayerPortraitWithRating
+            playerId={player.id}
+            playerSlug={player.slug}
             name={player.name}
             firstName={player.firstName}
             lastName={player.lastName}
@@ -195,6 +201,8 @@ function LeaderPodiumSpotlight({
             >
               <span className="onze-rank-num tabular-nums">{item.displayRank}</span>
               <PlayerPortraitWithRating
+                playerId={item.player.id}
+                playerSlug={item.player.slug}
                 name={item.player.name}
                 firstName={item.player.firstName}
                 lastName={item.player.lastName}
@@ -292,6 +300,8 @@ function FullRankedLeaderboard({
                 >
                   <span className="onze-rank-num tabular-nums">{item.displayRank}</span>
                   <PlayerPortraitWithRating
+                    playerId={item.player.id}
+                    playerSlug={item.player.slug}
                     name={item.player.name}
                     firstName={item.player.firstName}
                     lastName={item.player.lastName}
@@ -333,13 +343,25 @@ const VALID_TABS = new Set<PlayersHubTab>([
 ])
 
 export function PlayersHubView({ initialTab = 'overview' }: { initialTab?: PlayersHubTab }) {
+  const { snapshot } = usePublishedOverlay()
   const normalizedInitial: PlayersHubTab = VALID_TABS.has(initialTab) ? initialTab : 'overview'
   const [activeTab, setActiveTab] = useState<PlayersHubTab>(normalizedInitial)
   const [sourceMode, setSourceMode] = useState<SourceDatasetMode>('demo')
+  const userPickedModeRef = useRef(false)
 
   useEffect(() => {
     setActiveTab(normalizedInitial)
   }, [normalizedInitial])
+
+  useEffect(() => {
+    if (userPickedModeRef.current || !snapshot) return
+    const hasPublishedPlayersOrScorers =
+      snapshot.players.length > 0 ||
+      snapshot.statsEntries.some((st) => st.category === 'scorer' && st.verified === true)
+    if (hasPublishedPlayersOrScorers) {
+      setSourceMode('validated')
+    }
+  }, [snapshot])
   const [selectedSeason, setSelectedSeason] = useState<string>(DEFAULT_SEASON)
   const [selectedClub, setSelectedClub] = useState<string>('all')
   const [ratingsPosFilter, setRatingsPosFilter] = useState<PlayerPositionGroup | 'Tous'>('Tous')
@@ -389,7 +411,122 @@ export function PlayersHubView({ initialTab = 'overview' }: { initialTab?: Playe
   }, [selectedSeason])
 
   const demoPlayers = useMemo(() => getDemoPublicPlayers(selectedSeason), [selectedSeason])
-  const activePlayers = sourceMode === 'validated' ? validatedPlayers : demoPlayers
+  const publishedRecords = useMemo(() => {
+    if (!snapshot || snapshot.players.length === 0) return []
+    return snapshot.players
+      .filter((p) => !p.season || p.season === selectedSeason)
+      .map((p) => adaptPublishedPlayerToPublicRecord(p, snapshot))
+  }, [snapshot, selectedSeason])
+
+  const verifiedScorerStatPlayers = useMemo<PublicPlayerRecord[]>(() => {
+    if (!snapshot) return []
+    return snapshot.statsEntries
+      .filter((st) => st.category === 'scorer' && st.verified === true && Number.isFinite(st.metricValue))
+      .map((st) => {
+        const club = resolveMergedClub(st.clubSlug ?? '', snapshot)
+        const parts = st.entityName.trim().split(/\s+/)
+        const firstName = parts[0] ?? st.entityName
+        const lastName = parts.slice(1).join(' ') || firstName
+        const slug = st.entityName
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+        return {
+          id: st.entityId || st.id,
+          slug,
+          name: st.entityName,
+          firstName,
+          lastName,
+          shirtNumber: null,
+          positionCode: 'ATT',
+          positionLabel: 'Buteur vérifié',
+          positionGroup: 'Attaquants',
+          clubSlug: club.slug,
+          clubName: club.name,
+          clubShortName: club.shortName,
+          clubPrimaryColor: club.primaryColor,
+          clubSecondaryColor: club.secondaryColor,
+          nationality: null,
+          age: null,
+          height: null,
+          foot: null,
+          international: null,
+          portraitUrl: null,
+          thumbnailUrl: null,
+          dataOrigin: 'validated_governance',
+          sourceLabel: `${st.source.toUpperCase()} (statistique vérifiée)`,
+          sourceUrl: null,
+          season: st.season || selectedSeason,
+          seasonStats: {
+            season: st.season || selectedSeason,
+            appearances: null,
+            starts: null,
+            minutes: null,
+            goals: st.metricValue,
+            assists: null,
+            assistsAvailability: 'unavailable',
+            yellowCards: null,
+            redCards: null,
+            saves: null,
+            goalsConceded: null,
+            cleanSheets: null,
+            shotsOnTargetFaced: null,
+          },
+          evaluation: computePlayerEvaluation({
+            positionGroup: 'Attaquants',
+            unavailableReason: 'Évaluation détaillée indisponible sans attributs vérifiés.',
+          }),
+          strengths: [],
+          improvements: [],
+          career: [],
+          awards: [],
+          cards: [],
+          seasonHistory: [],
+        }
+      })
+  }, [snapshot, selectedSeason])
+
+  const activePlayers = useMemo(() => {
+    // Keep Demo and Validated datasets strictly separated
+    if (sourceMode === 'demo') return demoPlayers
+    const bySlug = new Map<string, PublicPlayerRecord>()
+    for (const p of validatedPlayers) bySlug.set(p.slug, p)
+    for (const p of publishedRecords) {
+      const prev = bySlug.get(p.slug)
+      if (!prev) {
+        bySlug.set(p.slug, p)
+      } else {
+        bySlug.set(p.slug, {
+          ...prev,
+          name: p.name || prev.name,
+          clubSlug: p.clubSlug || prev.clubSlug,
+          clubName: p.clubName || prev.clubName,
+          clubShortName: p.clubShortName || prev.clubShortName,
+          age: p.age ?? prev.age,
+          height: p.height ?? prev.height,
+          portraitUrl: p.portraitUrl ?? prev.portraitUrl,
+          thumbnailUrl: p.thumbnailUrl ?? prev.thumbnailUrl,
+          career: p.career.length > 0 ? p.career : prev.career,
+          seasonStats: {
+            ...prev.seasonStats,
+            appearances: p.seasonStats.appearances ?? prev.seasonStats.appearances,
+            starts: p.seasonStats.starts ?? prev.seasonStats.starts,
+            goals: p.seasonStats.goals ?? prev.seasonStats.goals,
+            assists: p.seasonStats.assists ?? prev.seasonStats.assists,
+            minutes: p.seasonStats.minutes ?? prev.seasonStats.minutes,
+            yellowCards: p.seasonStats.yellowCards ?? prev.seasonStats.yellowCards,
+            redCards: p.seasonStats.redCards ?? prev.seasonStats.redCards,
+            saves: p.seasonStats.saves ?? prev.seasonStats.saves,
+            goalsConceded: p.seasonStats.goalsConceded ?? prev.seasonStats.goalsConceded,
+            cleanSheets: p.seasonStats.cleanSheets ?? prev.seasonStats.cleanSheets,
+          },
+        })
+      }
+    }
+    return Array.from(bySlug.values())
+  }, [sourceMode, validatedPlayers, publishedRecords, demoPlayers])
 
   const clubOptions = useMemo(() => {
     const map = new Map<string, string>()
@@ -400,9 +537,22 @@ export function PlayersHubView({ initialTab = 'overview' }: { initialTab?: Playe
       .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
   }, [activePlayers])
 
+  const scorersPool = useMemo(() => {
+    if (sourceMode !== 'validated' || verifiedScorerStatPlayers.length === 0) return activePlayers
+    const coveredWithGoals = new Set(
+      activePlayers
+        .filter((p) => p.seasonStats.goals !== null)
+        .map((p) => `${p.clubSlug}:${p.name.toLowerCase().trim()}`),
+    )
+    const missingScorerStats = verifiedScorerStatPlayers.filter(
+      (s) => !coveredWithGoals.has(`${s.clubSlug}:${s.name.toLowerCase().trim()}`),
+    )
+    return [...activePlayers, ...missingScorerStats]
+  }, [sourceMode, activePlayers, verifiedScorerStatPlayers])
+
   const scorersData = useMemo(
-    () => rankTopScorers(activePlayers, { season: selectedSeason, clubSlug: selectedClub }),
-    [activePlayers, selectedSeason, selectedClub],
+    () => rankTopScorers(scorersPool, { season: selectedSeason, clubSlug: selectedClub }),
+    [scorersPool, selectedSeason, selectedClub],
   )
   const assistsData = useMemo(
     () => rankTopAssists(activePlayers, { season: selectedSeason, clubSlug: selectedClub }),
@@ -534,6 +684,8 @@ export function PlayersHubView({ initialTab = 'overview' }: { initialTab?: Playe
               className="onze-directory-row"
             >
               <PlayerPortraitWithRating
+                playerId={player.id}
+                playerSlug={player.slug}
                 name={player.name}
                 firstName={player.firstName}
                 lastName={player.lastName}
@@ -632,7 +784,10 @@ export function PlayersHubView({ initialTab = 'overview' }: { initialTab?: Playe
                 type="button"
                 className={sourceMode === 'demo' ? 'is-active' : ''}
                 aria-pressed={sourceMode === 'demo'}
-                onClick={() => setSourceMode('demo')}
+                onClick={() => {
+                  userPickedModeRef.current = true
+                  setSourceMode('demo')
+                }}
               >
                 <Sparkles size={13} aria-hidden="true" />
                 <span>Jeu de test ({demoPlayers.length})</span>
@@ -641,10 +796,13 @@ export function PlayersHubView({ initialTab = 'overview' }: { initialTab?: Playe
                 type="button"
                 className={sourceMode === 'validated' ? 'is-active' : ''}
                 aria-pressed={sourceMode === 'validated'}
-                onClick={() => setSourceMode('validated')}
+                onClick={() => {
+                  userPickedModeRef.current = true
+                  setSourceMode('validated')
+                }}
               >
                 <Database size={13} aria-hidden="true" />
-                <span>Données validées ({validatedPlayers.length})</span>
+                <span>Données validées ({Math.max(validatedPlayers.length, publishedRecords.length)})</span>
               </button>
             </div>
           </div>
@@ -968,6 +1126,8 @@ export function PlayersHubView({ initialTab = 'overview' }: { initialTab?: Playe
                     className="onze-position-compare-row"
                   >
                     <PlayerPortraitWithRating
+                      playerId={player.id}
+                      playerSlug={player.slug}
                       name={player.name}
                       firstName={player.firstName}
                       lastName={player.lastName}
@@ -1050,7 +1210,7 @@ export function PlayersHubView({ initialTab = 'overview' }: { initialTab?: Playe
           accentTone="emerald"
           methodologyNote="Total calculé à partir des buts et passes décisives validés ; les deux valeurs sont affichées séparément pour transparence."
           extraDetail={(item) =>
-            `${item.player.seasonStats.goals ?? 0} buts + ${item.player.seasonStats.assists ?? 0} passes d.`
+            `${item.player.seasonStats.goals ?? '—'} buts + ${item.player.seasonStats.assists ?? '—'} passes d.`
           }
         />
       )}
@@ -1109,6 +1269,8 @@ export function PlayersHubView({ initialTab = 'overview' }: { initialTab?: Playe
                           className="onze-gk-player-link"
                         >
                           <PlayerPortraitWithRating
+                            playerId={gk.player.id}
+                            playerSlug={gk.player.slug}
                             name={gk.player.name}
                             firstName={gk.player.firstName}
                             lastName={gk.player.lastName}

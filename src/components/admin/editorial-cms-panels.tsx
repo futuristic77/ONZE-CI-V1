@@ -12,9 +12,10 @@ import {
   Settings2,
   ShieldCheck,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type {
   AdminGovernanceState,
+  AdminPlayerGovernanceItem,
   AdminSettingsConfig,
   AdminStandingItem,
   AdminStatEntryItem,
@@ -251,7 +252,9 @@ export function StandingsManagerPanel({
                   <th className="py-2 px-3">V/N/D</th>
                   <th className="py-2 px-3">Diff</th>
                   <th className="py-2 px-3">Pts</th>
+                  <th className="py-2 px-3">Source</th>
                   <th className="py-2 px-3">Statut</th>
+                  <th className="py-2 px-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[rgba(20,23,21,0.08)] bg-white">
@@ -263,8 +266,39 @@ export function StandingsManagerPanel({
                     <td className="py-2 px-3">{s.won}/{s.drawn}/{s.lost}</td>
                     <td className="py-2 px-3">{s.goalsFor - s.goalsAgainst}</td>
                     <td className="py-2 px-3 font-bold">{s.points}</td>
+                    <td className="py-2 px-3 uppercase text-[11px] text-[#5C645E]">{s.source}</td>
                     <td className={`py-2 px-3 font-semibold ${PUB_STATUS_LABELS[s.publicationStatus].color}`}>
                       {PUB_STATUS_LABELS[s.publicationStatus].label}
+                    </td>
+                    <td className="py-2 px-3 text-right">
+                      {s.validationStatus !== 'validated' ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            onAction({
+                              action: 'arbitrate_standing',
+                              standingId: s.id,
+                              arbitrationAction: 'accept_source',
+                              selectedSource: s.source,
+                              rank: s.rank,
+                              played: s.played,
+                              won: s.won,
+                              drawn: s.drawn,
+                              lost: s.lost,
+                              goalsFor: s.goalsFor,
+                              goalsAgainst: s.goalsAgainst,
+                              points: s.points,
+                              justification: `Validation éditoriale du classement ${s.clubName} (${s.source}) après contrôle arithmétique.`,
+                            })
+                          }
+                          className="min-h-[30px] px-2.5 py-1 rounded border border-[#0EA652]/40 bg-[#0EA652]/8 text-[11px] font-semibold text-[#003A1F] hover:bg-[#0EA652]/15"
+                        >
+                          Valider
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-[#0EA652] font-semibold">Vérifié</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -280,11 +314,17 @@ export function StandingsManagerPanel({
 export function StatsManagerPanel({
   statsEntries,
   clubs,
+  players = [],
+  standings = [],
+  season = '2026-2027',
   busy,
   onAction,
 }: {
   statsEntries: AdminStatEntryItem[]
   clubs: CanonicalClubItem[]
+  players?: AdminPlayerGovernanceItem[]
+  standings?: AdminStandingItem[]
+  season?: string
   busy: boolean
   onAction: (payload: Record<string, unknown>) => Promise<boolean>
 }) {
@@ -295,6 +335,80 @@ export function StatsManagerPanel({
   const [metricValue, setMetricValue] = useState('1')
   const [verified, setVerified] = useState(false)
   const [source, setSource] = useState('manual_admin')
+
+  const topScorers = useMemo(() => {
+    const clubMap = new Map(clubs.map((c) => [c.canonicalSlug, c.officialName]))
+    const byKey = new Map<
+      string,
+      {
+        id: string
+        name: string
+        clubName: string
+        goals: number
+        appearances: number | null
+        source: string
+        verified: boolean
+      }
+    >()
+    for (const p of players) {
+      if (p.validationStatus !== 'validated') continue
+      const g = p.seasonStats?.goals
+      if (typeof g !== 'number' || g <= 0) continue
+      const key = `${p.clubSlug}:${p.fullName.toLowerCase()}`
+      const existing = byKey.get(key)
+      if (!existing || g > existing.goals) {
+        byKey.set(key, {
+          id: p.id,
+          name: p.fullName,
+          clubName: p.clubName,
+          goals: g,
+          appearances: p.seasonStats?.appearances ?? null,
+          source: p.statsSource ?? p.source,
+          verified: true,
+        })
+      }
+    }
+    for (const st of statsEntries) {
+      if (st.category !== 'scorer' || !st.verified) continue
+      const key = `${st.clubSlug}:${st.entityName.toLowerCase()}`
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          id: st.id,
+          name: st.entityName,
+          clubName: clubMap.get(st.clubSlug) ?? st.clubSlug,
+          goals: st.metricValue,
+          appearances: null,
+          source: st.source,
+          verified: st.verified,
+        })
+      }
+    }
+    return [...byKey.values()].sort((a, b) => b.goals - a.goals || a.name.localeCompare(b.name, 'fr'))
+  }, [players, statsEntries, clubs])
+
+  const coverageSummary = useMemo(() => {
+    const validatedPlayers = players.filter((p) => p.validationStatus === 'validated')
+    const goalkeepers = validatedPlayers.filter((p) => (p.positionCode ?? '').toUpperCase() === 'GK' || p.positionLabel.toLowerCase().includes('gard'))
+    return {
+      validatedCount: validatedPlayers.length,
+      withAppearances: validatedPlayers.filter((p) => p.seasonStats?.appearances !== null && p.seasonStats?.appearances !== undefined).length,
+      withAssists: validatedPlayers.filter((p) => p.seasonStats?.assists !== null && p.seasonStats?.assists !== undefined).length,
+      withMinutes: validatedPlayers.filter((p) => p.seasonStats?.minutes !== null && p.seasonStats?.minutes !== undefined).length,
+      gkTotal: goalkeepers.length,
+      gkWithCleanSheetsOrSaves: goalkeepers.filter(
+        (p) =>
+          (p.seasonStats?.cleanSheets !== null && p.seasonStats?.cleanSheets !== undefined) ||
+          (p.seasonStats?.saves !== null && p.seasonStats?.saves !== undefined),
+      ).length,
+    }
+  }, [players])
+
+  const collectiveStats = useMemo(() => {
+    const verifiedStandings = standings.filter((s) => s.validationStatus === 'validated' || s.played > 0)
+    const bestAttack = [...verifiedStandings].sort((a, b) => b.goalsFor - a.goalsFor).slice(0, 5)
+    const bestDefense = [...verifiedStandings].sort((a, b) => a.goalsAgainst - b.goalsAgainst).slice(0, 5)
+    return { total: verifiedStandings.length, bestAttack, bestDefense }
+  }, [standings])
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault()
@@ -318,6 +432,128 @@ export function StatsManagerPanel({
 
   return (
     <div className="flex flex-col gap-4">
+      {/* Coverage & Explicit Unavailability Audit */}
+      <section className="section-card flex flex-col gap-3">
+        <div>
+          <span className="section-kicker">COUVERTURE RÉELLE · RÈGLE ZÉRO-FICTION · {season}</span>
+          <h2 className="section-title text-lg mt-0.5 flex items-center gap-2">
+            <BarChart3 size={18} className="text-[#0EA652]" /> État de disponibilité des statistiques individuelles &amp; collectives
+          </h2>
+          <p className="text-xs text-[#5C645E]">
+            Les métriques absentes des sources publiques restent explicitement marquées comme indisponibles (jamais remplacées par 0).
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs tabular-nums">
+          <div className="p-3 rounded-lg border border-[rgba(20,23,21,0.09)] bg-[#F8FAF9]">
+            <div className="text-[11px] font-bold uppercase text-[#5C645E]">Buteurs vérifiés</div>
+            <div className="text-lg font-extrabold text-[#0EA652] mt-0.5">{topScorers.length}</div>
+            <div className="text-[11px] text-[#5C645E]">GSA / fiches joueurs validées</div>
+          </div>
+          <div className="p-3 rounded-lg border border-[rgba(20,23,21,0.09)] bg-[#F8FAF9]">
+            <div className="text-[11px] font-bold uppercase text-[#5C645E]">Passes décisives</div>
+            <div className={`text-lg font-extrabold mt-0.5 ${coverageSummary.withAssists > 0 ? 'text-[#0EA652]' : 'text-[#F27D16]'}`}>
+              {coverageSummary.withAssists > 0 ? `${coverageSummary.withAssists} fiches` : 'Indisponible'}
+            </div>
+            <div className="text-[11px] text-[#5C645E]">Non publiées par GSA/clubs sans preuve</div>
+          </div>
+          <div className="p-3 rounded-lg border border-[rgba(20,23,21,0.09)] bg-[#F8FAF9]">
+            <div className="text-[11px] font-bold uppercase text-[#5C645E]">Minutes jouées</div>
+            <div className={`text-lg font-extrabold mt-0.5 ${coverageSummary.withMinutes > 0 ? 'text-[#0EA652]' : 'text-[#F27D16]'}`}>
+              {coverageSummary.withMinutes > 0 ? `${coverageSummary.withMinutes} fiches` : 'Indisponible'}
+            </div>
+            <div className="text-[11px] text-[#5C645E]">Sur {coverageSummary.validatedCount} joueur(s) validés</div>
+          </div>
+          <div className="p-3 rounded-lg border border-[rgba(20,23,21,0.09)] bg-[#F8FAF9]">
+            <div className="text-[11px] font-bold uppercase text-[#5C645E]">Gardiens (arrêts / CS)</div>
+            <div className={`text-lg font-extrabold mt-0.5 ${coverageSummary.gkWithCleanSheetsOrSaves > 0 ? 'text-[#0EA652]' : 'text-[#F27D16]'}`}>
+              {coverageSummary.gkWithCleanSheetsOrSaves > 0
+                ? `${coverageSummary.gkWithCleanSheetsOrSaves}/${coverageSummary.gkTotal}`
+                : `Indisponible (${coverageSummary.gkTotal} GK)`}
+            </div>
+            <div className="text-[11px] text-[#5C645E]">Arrêts / clean sheets non fabriqués</div>
+          </div>
+        </div>
+      </section>
+
+      {/* Verified Top Scorers Leaderboard */}
+      <section className="section-card flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="section-kicker">CLASSEMENT BUTEURS VÉRIFIÉS · {season}</span>
+            <h3 className="section-title text-base mt-0.5 tabular-nums">
+              Meilleurs buteurs ({topScorers.length})
+            </h3>
+          </div>
+          <span className="text-[11px] text-[#5C645E]">Source prioritaire : GSA &amp; fiches arbitrées</span>
+        </div>
+
+        {topScorers.length === 0 ? (
+          <p className="text-xs text-[#5C645E] py-3">Aucun buteur validé enregistré pour le moment.</p>
+        ) : (
+          <div className="overflow-x-auto border border-[rgba(20,23,21,0.09)] rounded-lg">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#F8FAF9] text-[#5C645E] uppercase tracking-wider border-b border-[rgba(20,23,21,0.09)]">
+                  <th className="py-2 px-3">#</th>
+                  <th className="py-2 px-3">Buteur</th>
+                  <th className="py-2 px-3">Club</th>
+                  <th className="py-2 px-3">Buts</th>
+                  <th className="py-2 px-3">Matchs</th>
+                  <th className="py-2 px-3">Source</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[rgba(20,23,21,0.08)] bg-white tabular-nums">
+                {topScorers.slice(0, 20).map((sc, idx) => (
+                  <tr key={sc.id}>
+                    <td className="py-2 px-3 font-bold text-[#5C645E]">{idx + 1}</td>
+                    <td className="py-2 px-3 font-semibold text-[#141715]">{sc.name}</td>
+                    <td className="py-2 px-3 text-[#141715]">{sc.clubName}</td>
+                    <td className="py-2 px-3 font-bold text-[#0EA652]">{sc.goals}</td>
+                    <td className="py-2 px-3 text-[#5C645E]">{sc.appearances ?? '—'}</td>
+                    <td className="py-2 px-3 uppercase text-[11px] text-[#5C645E]">{sc.source}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Collective Stats Derived from Verified Standings */}
+      {collectiveStats.total > 0 && (
+        <section className="section-card grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          <div>
+            <span className="section-kicker">STATISTIQUES COLLECTIVES · {season}</span>
+            <h3 className="text-sm font-bold text-[#141715] mt-0.5 mb-2">Meilleures attaques (buts pour)</h3>
+            <div className="divide-y divide-[rgba(20,23,21,0.08)] border border-[rgba(20,23,21,0.09)] rounded-lg bg-white">
+              {collectiveStats.bestAttack.map((s) => (
+                <div key={`att-${s.id}`} className="py-2 px-3 flex items-center justify-between tabular-nums">
+                  <span className="font-semibold text-[#141715]">{s.clubName}</span>
+                  <span>
+                    <strong className="text-[#0EA652]">{s.goalsFor}</strong> buts ({s.played} J)
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div>
+            <span className="section-kicker">CLASSEMENT VÉRIFIÉ</span>
+            <h3 className="text-sm font-bold text-[#141715] mt-0.5 mb-2">Meilleures défenses (buts contre)</h3>
+            <div className="divide-y divide-[rgba(20,23,21,0.08)] border border-[rgba(20,23,21,0.09)] rounded-lg bg-white">
+              {collectiveStats.bestDefense.map((s) => (
+                <div key={`def-${s.id}`} className="py-2 px-3 flex items-center justify-between tabular-nums">
+                  <span className="font-semibold text-[#141715]">{s.clubName}</span>
+                  <span>
+                    <strong className="text-[#141715]">{s.goalsAgainst}</strong> encaissés ({s.played} J)
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       <section className="section-card flex flex-col gap-3">
         <div>
           <span className="section-kicker">STATISTIQUES · VÉRIFICATION EXPLICITE</span>
@@ -436,6 +672,14 @@ export function PublicationCenterPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onAction({ action: 'promote_validated_staging', season: state.season })}
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#0EA652]/40 bg-[#0EA652]/8 text-xs font-semibold text-[#003A1F]"
+          >
+            <Plus size={14} className="text-[#0EA652]" /> Importer les données STAGING validées
+          </button>
           <button
             type="button"
             disabled={busy}

@@ -89,8 +89,23 @@ _FR_EN_MONTHS: dict[str, int] = {
 def _parse_asec_date(raw_date: str | None) -> str | None:
     if not raw_date:
         return None
+    stripped = raw_date.strip()
+    m_iso = re.match(r"^((?:19|20)\d{2})-(\d{2})-(\d{2})$", stripped)
+    if m_iso:
+        try:
+            dt = datetime(int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3)), tzinfo=timezone.utc)
+            return dt.isoformat().replace("+00:00", "Z")
+        except ValueError:
+            return None
+    m_slash = re.match(r"^(\d{1,2})/(\d{1,2})/((?:19|20)\d{2})$", stripped)
+    if m_slash:
+        try:
+            dt = datetime(int(m_slash.group(3)), int(m_slash.group(2)), int(m_slash.group(1)), tzinfo=timezone.utc)
+            return dt.isoformat().replace("+00:00", "Z")
+        except ValueError:
+            return None
     norm = strip_accents_and_punct(raw_date)
-    m = re.search(r"\b(\d{1,2})\s+([a-z]+)\s+(20\d{2})\b", norm)
+    m = re.search(r"\b(\d{1,2})\s+([a-z]+)\s+((?:19|20)\d{2})\b", norm)
     if not m:
         return None
     day = int(m.group(1))
@@ -153,11 +168,13 @@ class AsecCollector(BaseCollector):
         ranking_url: str = "https://www.asec.ci/season/ranking",
         results_url: str = "https://www.asec.ci/season/results",
         team_url: str | None = "https://www.asec.ci/season/team",
+        collect_player_profiles: bool = False,
     ) -> None:
         super().__init__(http_client=http_client)
         self.ranking_url = ranking_url
         self.results_url = results_url
         self.team_url = team_url
+        self.collect_player_profiles = collect_player_profiles
 
     def collect(self, season: str) -> CollectionBundle:
         bundle = CollectionBundle(source=self.source_name, season=season, provider_mode=self.provider_mode)
@@ -239,6 +256,36 @@ class AsecCollector(BaseCollector):
                     detection=team_detection,
                     records=players,
                 )
+                if self.collect_player_profiles:
+                    for p in players:
+                        if not p.profile_url or "/player/" not in p.profile_url:
+                            continue
+                        prof_resp, _ = self.fetch_and_snapshot(bundle, p.profile_url)
+                        if prof_resp is None or not prof_resp.body:
+                            continue
+                        bio = self.parse_player_profile_html(prof_resp.body)
+                        if bio.get("shirt_number") is not None and p.shirt_number is None:
+                            p.shirt_number = bio["shirt_number"]
+                        if bio.get("nationality") and not p.nationality:
+                            p.nationality = str(bio["nationality"])
+                        if bio.get("date_of_birth") and not p.date_of_birth:
+                            p.date_of_birth = str(bio["date_of_birth"])
+                        if bio.get("height"):
+                            p.stats_json["height"] = bio["height"]
+                        if bio.get("weight"):
+                            p.stats_json["weight"] = bio["weight"]
+                        if bio:
+                            p.payload_hash = compute_payload_hash(
+                                {
+                                    "club_slug": p.club_slug,
+                                    "full_name": p.full_name,
+                                    "shirt_number": p.shirt_number,
+                                    "position_code": p.position_code,
+                                    "nationality": p.nationality,
+                                    "date_of_birth": p.date_of_birth,
+                                    "stats": p.stats_json,
+                                }
+                            )
                 self.apply_provenance_metadata(
                     players,
                     source_published_at=self.extract_source_published_at(team_resp),
@@ -247,6 +294,38 @@ class AsecCollector(BaseCollector):
                 bundle.players.extend(players)
 
         return bundle
+
+    @staticmethod
+    def parse_player_profile_html(html: str) -> dict[str, object]:
+        doc = parse_html(html)
+        bio: dict[str, object] = {}
+        h1 = doc.find("h1")
+        if h1:
+            m_no = re.match(r"^\s*(\d{1,2})\.\s+", h1.get_text())
+            if m_no:
+                no = parse_optional_int(m_no.group(1))
+                if no is not None and 1 <= no <= 99:
+                    bio["shirt_number"] = no
+        for box in doc.find_all("div", class_="box-content"):
+            title_el = box.find("h4")
+            val_el = box.find("p")
+            if not title_el or not val_el:
+                continue
+            label = strip_accents_and_punct(title_el.get_text())
+            value = html_lib.unescape(val_el.get_text()).strip()
+            if not value or value in {"-", "N/A", "N/C"}:
+                continue
+            if "nationalite" in label:
+                bio["nationality"] = value
+            elif "date de naissance" in label:
+                iso_dob = _parse_asec_date(value)
+                if iso_dob:
+                    bio["date_of_birth"] = iso_dob[:10]
+            elif "poids" in label:
+                bio["weight"] = value
+            elif "taille" in label:
+                bio["height"] = value
+        return bio
 
     def parse_ranking_html(
         self,

@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { getRatingToneColors } from '@/lib/player-rating'
+import { usePublishedOverlay } from '@/lib/published-context'
 
 export interface PlayerPortraitWithRatingProps {
+  playerId?: string
+  playerSlug?: string
   name: string
   firstName?: string
   lastName?: string
@@ -22,6 +25,8 @@ const SIZE_DIMENSIONS = {
 } as const
 
 export function PlayerPortraitWithRating({
+  playerId,
+  playerSlug,
   name,
   firstName = '',
   lastName = '',
@@ -32,7 +37,16 @@ export function PlayerPortraitWithRating({
   size = 'podium',
   hideRating = false,
 }: PlayerPortraitWithRatingProps) {
+  const { getPlayerPhoto } = usePublishedOverlay()
+  const publishedPhoto = getPlayerPhoto(playerId) ?? getPlayerPhoto(playerSlug)
+  const resolvedPortraitUrl = publishedPhoto?.url ?? portraitUrl
+  const cropHint = publishedPhoto?.cropHint ?? null
+
   const [imgFailed, setImgFailed] = useState(false)
+  useEffect(() => {
+    setImgFailed(false)
+  }, [resolvedPortraitUrl])
+
   const dims = SIZE_DIMENSIONS[size]
   const tone = getRatingToneColors(overall)
 
@@ -48,7 +62,7 @@ export function PlayerPortraitWithRating({
     '?'
 
   const isSmall = size === 'row' || size === 'compact'
-  const showImage = Boolean(portraitUrl) && !imgFailed
+  const showImage = Boolean(resolvedPortraitUrl) && !imgFailed
 
   return (
     <div className={`onze-rating-lockup is-${size}`}>
@@ -64,13 +78,21 @@ export function PlayerPortraitWithRating({
       >
         {showImage ? (
           <img
-            src={portraitUrl!}
+            src={resolvedPortraitUrl!}
             alt={name}
             width={dims.portraitW}
             height={dims.portraitH}
             loading={size === 'hero' ? 'eager' : 'lazy'}
             decoding="async"
             referrerPolicy="no-referrer"
+            style={
+              cropHint
+                ? {
+                    objectFit: 'cover',
+                    objectPosition: `${cropHint.x}% ${cropHint.y}%`,
+                  }
+                : undefined
+            }
             onError={() => setImgFailed(true)}
           />
         ) : (

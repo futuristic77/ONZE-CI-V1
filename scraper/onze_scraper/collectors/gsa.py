@@ -20,7 +20,9 @@ from onze_scraper.canonical import (
     make_player_dedupe_key,
     make_standing_dedupe_key,
     normalize_club_name,
+    normalize_position,
     parse_optional_int,
+    split_player_name,
     strip_accents_and_punct,
 )
 from onze_scraper.collectors.base import BaseCollector
@@ -73,7 +75,7 @@ _STAT_RE_TEMPLATE = r'gsa-comp-table__stat-{field}[^>]*>\s*(-?\d+)\s*<'
 _DATA_CURRENT_RE = re.compile(r'data-current="\d+_(\d+)"', re.IGNORECASE)
 _DATA_WEEKS_RE = re.compile(r'data-weeks="([^"]+)"', re.IGNORECASE)
 _TOP_PLAYERS_SECTION_RE = re.compile(
-    r'data-section-id="gsa-goals"[^>]*>(.*?)(?=data-section-id="|\Z)',
+    r'data-section-id="(gsa-(?:goals|assists|goal_involvements|penalty_goals))"[^>]*>(.*?)(?=data-section-id="|\Z)',
     re.IGNORECASE | re.DOTALL,
 )
 _TOP_PLAYER_BODY_RE = re.compile(
@@ -92,11 +94,64 @@ _TOP_PLAYER_LINK_RE = re.compile(
     r'gsa-match-competition-top-players__content-table__body-player"[^>]*>\s*<a[^>]+href="([^"]+)"',
     re.IGNORECASE | re.DOTALL,
 )
-_TOP_PLAYER_GOALS_RE = re.compile(
-    r'gsa-match-competition-top-players__content-table__body-item[^>]*>\s*(\d+)\s*<',
+_TOP_PLAYER_ITEM_START_RE = re.compile(
+    r'<div[^>]*class="[^"]*gsa-match-competition-top-players__content-table__body-item[^"]*"[^>]*>',
     re.IGNORECASE,
 )
+_SQUAD_ROW_SPLIT_RE = re.compile(
+    r'<div[^>]+class="[^"]*gsa-comp-table__row(?:\s+[^"]*)?"[^>]*>',
+    re.IGNORECASE,
+)
+_SQUAD_NO_RE = re.compile(r'gsa-comp-table__row-no[^>]*>(.*?)</div>', re.IGNORECASE | re.DOTALL)
+_SQUAD_POS_RE = re.compile(r'gsa-comp-table__row-position[^>]*>(.*?)</div>', re.IGNORECASE | re.DOTALL)
+_SQUAD_PLAYER_RE = re.compile(
+    r'<a\s*href="([^"]*/en/soccer/athlete/[^"]+)"[^>]*class="[^"]*gsa-comp-table__row-player[^"]*"[^>]*>(.*?)</a>',
+    re.IGNORECASE | re.DOTALL,
+)
+_SQUAD_NATION_RE = re.compile(
+    r'gsa-comp-table__row-nation[^>]*>.*?<div[^>]*>([^<]+)</div>',
+    re.IGNORECASE | re.DOTALL,
+)
+_SQUAD_ITEM_RE = re.compile(r'<div[^>]+class="[^"]*gsa-comp-table__row-item[^"]*"[^>]*>(.*?)</div>', re.IGNORECASE | re.DOTALL)
 _TAG_RE = re.compile(r"<[^>]+>")
+
+_GSA_COUNTRY_LABELS: dict[str, str] = {
+    "CIV": "Côte d’Ivoire",
+    "BFA": "Burkina Faso",
+    "MLI": "Mali",
+    "GHA": "Ghana",
+    "NGA": "Nigeria",
+    "TOG": "Togo",
+    "BEN": "Bénin",
+    "SEN": "Sénégal",
+    "GIN": "Guinée",
+    "CMR": "Cameroun",
+    "NIG": "Niger",
+    "COD": "RD Congo",
+    "CGO": "Congo",
+    "GAB": "Gabon",
+    "LBR": "Libéria",
+    "SLE": "Sierra Leone",
+    "GAM": "Gambie",
+    "CTA": "Centrafrique",
+    "FRA": "France",
+    "MAR": "Maroc",
+    "TUN": "Tunisie",
+}
+
+
+def _extract_competition_id(url: str) -> str | None:
+    m = re.search(r"/(\d+)/?(?:[?#].*)?$", url.strip())
+    return m.group(1) if m else None
+
+
+def _normalize_gsa_country(code: str | None) -> str | None:
+    if not code:
+        return None
+    cleaned = _clean_text(code).upper()
+    if not cleaned or cleaned in {"-", "N/A"}:
+        return None
+    return _GSA_COUNTRY_LABELS.get(cleaned, cleaned)
 
 
 def _clean_text(raw: str | None) -> str:
@@ -164,9 +219,13 @@ class GsaCollector(BaseCollector):
         http_client: PoliteHttpClient | None = None,
         *,
         competition_url: str = DEFAULT_GSA_COMPETITION_URL,
+        collect_squads: bool = False,
+        squad_targets: list[tuple[str, str, str]] | None = None,
     ) -> None:
         super().__init__(http_client=http_client)
         self.competition_url = competition_url
+        self.collect_squads = collect_squads
+        self.squad_targets = squad_targets
 
     def collect(self, season: str) -> CollectionBundle:
         bundle = CollectionBundle(
@@ -229,6 +288,7 @@ class GsaCollector(BaseCollector):
         ).to_dict()
 
         seen_clubs: set[str] = set()
+        discovered_squads: list[tuple[str, str, str]] = []
         self._parse_standings_and_clubs(
             html_body,
             bundle,
@@ -238,6 +298,7 @@ class GsaCollector(BaseCollector):
             season_status=season_status,
             provenance=provenance,
             seen_clubs=seen_clubs,
+            squad_targets_out=discovered_squads,
         )
         self._parse_matches(
             html_body,
@@ -249,6 +310,7 @@ class GsaCollector(BaseCollector):
             provenance=provenance,
             seen_clubs=seen_clubs,
         )
+        players_by_key: dict[str, PlayerRecord] = {}
         self._parse_top_scorers(
             html_body,
             bundle,
@@ -257,7 +319,29 @@ class GsaCollector(BaseCollector):
             detected_season=detected_season,
             season_status=season_status,
             provenance=provenance,
+            players_by_key=players_by_key,
         )
+        if self.collect_squads:
+            comp_id = _extract_competition_id(self.competition_url) or "81742"
+            targets = self.squad_targets if self.squad_targets is not None else discovered_squads
+            for club_slug, club_name, squad_url in targets:
+                sq_resp, sq_snap = self.fetch_and_snapshot(bundle, squad_url)
+                if sq_resp is None or sq_snap is None:
+                    continue
+                self.parse_squad_html(
+                    sq_resp.body or "",
+                    club_slug=club_slug,
+                    club_name=club_name,
+                    squad_url=squad_url,
+                    bundle=bundle,
+                    snap_hash=sq_snap.content_hash,
+                    competition_id=comp_id,
+                    season_verified=season_verified,
+                    detected_season=detected_season,
+                    season_status=season_status,
+                    provenance=provenance,
+                    players_by_key=players_by_key,
+                )
 
         # Detect DOM structure drift transparently
         if not bundle.standings and not bundle.matches:
@@ -291,6 +375,7 @@ class GsaCollector(BaseCollector):
         season_status: str,
         provenance: dict[str, Any],
         seen_clubs: set[str],
+        squad_targets_out: list[tuple[str, str, str]] | None = None,
     ) -> None:
         parts = _STANDING_ROW_SPLIT_RE.split(html_body)
         if len(parts) < 2:
@@ -331,6 +416,12 @@ class GsaCollector(BaseCollector):
                 continue
             if slug not in seen_clubs:
                 seen_clubs.add(slug)
+                if squad_targets_out is not None and "/en/soccer/team/" in club_href:
+                    base_team_url = (
+                        club_href if club_href.startswith("http") else f"https://globalsportsarchive.com{club_href}"
+                    ).rstrip("/")
+                    squad_url = base_team_url if base_team_url.endswith("/squad") else f"{base_team_url}/squad"
+                    squad_targets_out.append((slug, canonical_name or club_name, squad_url))
                 # Intentionally omit external logo URLs (no unauthorized image reuse).
                 club_dedupe = make_club_dedupe_key(bundle.season, slug)
                 bundle.clubs.append(
@@ -513,6 +604,45 @@ class GsaCollector(BaseCollector):
                 )
             )
 
+    def _extract_top_player_stats(self, row_html: str, default_key: str) -> dict[str, int]:
+        extracted: dict[str, int] = {}
+        tag_re = re.compile(r"<(/?)div\b[^>]*>", re.IGNORECASE)
+        label_re = re.compile(r"<(?:div|span)[^>]*>(.*?)</(?:div|span)>", re.IGNORECASE | re.DOTALL)
+        for m in _TOP_PLAYER_ITEM_START_RE.finditer(row_html):
+            tail = row_html[m.end() : m.end() + 400]
+            depth = 1
+            end_idx = len(tail)
+            for tm in tag_re.finditer(tail):
+                is_close = tm.group(1) == "/"
+                depth += -1 if is_close else 1
+                if depth <= 0:
+                    end_idx = tm.start()
+                    break
+            inner = tail[:end_idx]
+            label_texts = [_clean_text(lm.group(1)).lower() for lm in label_re.finditer(inner)]
+            stripped = label_re.sub(" ", inner)
+            val_text = _clean_text(stripped)
+            num_m = re.search(r"\b(\d+)\b", val_text)
+            if not num_m:
+                continue
+            val = parse_optional_int(num_m.group(1))
+            if val is None or val < 0:
+                continue
+            joined_label = " ".join(label_texts)
+            if "involvement" in joined_label or "total" in joined_label:
+                stat_key = "goal_involvements"
+            elif "pen" in joined_label:
+                stat_key = "penalty_goals"
+            elif "assist" in joined_label:
+                stat_key = "assists"
+            elif "goal" in joined_label:
+                stat_key = "goals"
+            else:
+                stat_key = default_key
+            if stat_key not in extracted:
+                extracted[stat_key] = val
+        return extracted
+
     def _parse_top_scorers(
         self,
         html_body: str,
@@ -523,44 +653,71 @@ class GsaCollector(BaseCollector):
         detected_season: str | None,
         season_status: str,
         provenance: dict[str, Any],
+        players_by_key: dict[str, PlayerRecord] | None = None,
     ) -> None:
-        sec_m = _TOP_PLAYERS_SECTION_RE.search(html_body)
-        if not sec_m:
-            return
-        section_html = sec_m.group(1)
-        for body_m in _TOP_PLAYER_BODY_RE.finditer(section_html):
-            row_html = body_m.group(1)[:1800]
-            name_m = _TOP_PLAYER_NAME_RE.search(row_html)
-            if not name_m:
-                continue
-            raw_name_inner = name_m.group(1)
-            full_span = re.search(
-                r'gsa-d-sm-md-none[^>]*>(.*?)</(?:div|span)>',
-                raw_name_inner,
-                re.IGNORECASE | re.DOTALL,
-            )
-            full_name = _clean_text(full_span.group(1) if full_span else raw_name_inner)
-            if not full_name:
-                continue
-            club_m = _TOP_PLAYER_CLUB_ALT_RE.search(row_html)
-            club_name = _clean_text(club_m.group(1)) if club_m else ""
-            if not club_name:
-                continue
-            club_slug, canonical_club_name = normalize_club_name(club_name)
-            if not club_slug:
-                continue
-            goals_m = _TOP_PLAYER_GOALS_RE.search(row_html)
-            goals_val = parse_optional_int(goals_m.group(1)) if goals_m else None
-            link_m = _TOP_PLAYER_LINK_RE.search(row_html)
-            player_url = html_lib.unescape(link_m.group(1)) if link_m else self.competition_url
-            if player_url.startswith("/"):
-                player_url = f"https://globalsportsarchive.com{player_url}"
+        section_stat_map = {
+            "gsa-goals": "goals",
+            "gsa-assists": "assists",
+            "gsa-goal_involvements": "goal_involvements",
+            "gsa-penalty_goals": "penalty_goals",
+        }
+        if players_by_key is None:
+            players_by_key = {}
+        for sec_m in _TOP_PLAYERS_SECTION_RE.finditer(html_body):
+            section_id = sec_m.group(1).lower()
+            default_stat_key = section_stat_map.get(section_id, "goals")
+            section_html = sec_m.group(2)
+            for body_m in _TOP_PLAYER_BODY_RE.finditer(section_html):
+                row_html = body_m.group(1)[:2200]
+                name_m = _TOP_PLAYER_NAME_RE.search(row_html)
+                if not name_m:
+                    continue
+                raw_name_inner = name_m.group(1)
+                full_span = re.search(
+                    r'gsa-d-sm-md-none[^>]*>(.*?)</(?:div|span)>',
+                    raw_name_inner,
+                    re.IGNORECASE | re.DOTALL,
+                )
+                full_name = _clean_text(full_span.group(1) if full_span else raw_name_inner)
+                if not full_name:
+                    continue
+                club_m = _TOP_PLAYER_CLUB_ALT_RE.search(row_html)
+                club_name = _clean_text(club_m.group(1)) if club_m else ""
+                if not club_name:
+                    continue
+                club_slug, canonical_club_name = normalize_club_name(club_name)
+                if not club_slug:
+                    continue
+                extracted_stats = self._extract_top_player_stats(row_html, default_stat_key)
+                link_m = _TOP_PLAYER_LINK_RE.search(row_html)
+                player_url = html_lib.unescape(link_m.group(1)) if link_m else self.competition_url
+                if player_url.startswith("/"):
+                    player_url = f"https://globalsportsarchive.com{player_url}"
 
-            dedupe_key = make_player_dedupe_key(bundle.season, club_slug, full_name)
-            # Never copy player photo URLs from third-party CDNs without rights.
-            # Keep club_ownership_verified=False because GSA is a competition aggregator, not the club's official site.
-            bundle.players.append(
-                PlayerRecord(
+                dedupe_key = make_player_dedupe_key(bundle.season, club_slug, full_name)
+                existing = players_by_key.get(dedupe_key)
+                if existing is not None:
+                    for k, v in extracted_stats.items():
+                        existing.stats_json.setdefault(k, v)
+                    if extracted_stats:
+                        existing.stats_json["source_stats_verified"] = True
+                    existing.payload_hash = compute_payload_hash(
+                        {
+                            "season": bundle.season,
+                            "club_slug": club_slug,
+                            "full_name": strip_accents_and_punct(full_name),
+                            "stats": existing.stats_json,
+                        }
+                    )
+                    continue
+
+                stats_json: dict[str, Any] = dict(extracted_stats)
+                if extracted_stats:
+                    stats_json["source_stats_verified"] = True
+
+                # Never copy player photo URLs from third-party CDNs without rights.
+                # Keep club_ownership_verified=False because GSA is a competition aggregator, not the club's official site.
+                rec = PlayerRecord(
                     source=self.source_name,
                     url=player_url,
                     season=bundle.season,
@@ -573,10 +730,12 @@ class GsaCollector(BaseCollector):
                             "season": bundle.season,
                             "club_slug": club_slug,
                             "full_name": strip_accents_and_punct(full_name),
-                            "goals": goals_val,
+                            "stats": stats_json,
                         }
                     ),
                     portrait_url=None,
+                    profile_url=player_url,
+                    stats_json=stats_json,
                     club_ownership_verified=False,
                     ownership_note="Compétition tierce GSA : vérifier l'appartenance auprès du club officiel.",
                     raw_snapshot_hash=snap_hash,
@@ -587,4 +746,202 @@ class GsaCollector(BaseCollector):
                     season_provenance=provenance,
                     quarantine_reason="Vérification officielle club requise avant publication joueur.",
                 )
+                players_by_key[dedupe_key] = rec
+                bundle.players.append(rec)
+
+    def parse_squad_html(
+        self,
+        html_body: str,
+        *,
+        club_slug: str,
+        club_name: str,
+        squad_url: str,
+        bundle: CollectionBundle,
+        snap_hash: str,
+        competition_id: str = "81742",
+        season_verified: bool = True,
+        detected_season: str | None = None,
+        season_status: str = "verified",
+        provenance: dict[str, Any] | None = None,
+        players_by_key: dict[str, PlayerRecord] | None = None,
+    ) -> list[PlayerRecord]:
+        """
+        Parse ONLY the competition-scoped section `data-section-id="gsa-{competition_id}"`
+        on a GSA team `/squad` page.
+        Strictly omits unpopulated placeholder 0s (App=0, B=0, Min=0, Ast=0, YC=0, 2YC=0, RC=0)
+        and third-party avatar URLs (`portrait_url=None`), keeping `club_ownership_verified=False`.
+        """
+        if players_by_key is None:
+            players_by_key = {}
+        marker = f'data-section-id="gsa-{competition_id}"'
+        start = html_body.find(marker)
+        if start < 0:
+            marker_sq = f"data-section-id='gsa-{competition_id}'"
+            start = html_body.find(marker_sq)
+        if start < 0:
+            return []
+
+        next_sec = html_body.find('data-section-id="gsa-', start + len(marker))
+        next_sec_sq = html_body.find("data-section-id='gsa-", start + len(marker))
+        candidates = [idx for idx in (next_sec, next_sec_sq) if idx > start]
+        end = min(candidates) if candidates else len(html_body)
+        section_html = html_body[start:end]
+
+        header_region = html_body[max(0, start - 900) : start]
+        header_items = [
+            _clean_text(m).lower()
+            for m in re.findall(r'gsa-comp-table__header-item[^>]*>(.*?)</div>', header_region, re.IGNORECASE | re.DOTALL)
+        ]
+        if not header_items:
+            header_items = ["age", "app", "b", "min", "g", "ast", "yc", "2yc", "rc"]
+
+        parts = _SQUAD_ROW_SPLIT_RE.split(section_html)
+        parsed_records: list[PlayerRecord] = []
+        for chunk in parts[1:]:
+            row_html = chunk[:3200]
+            player_m = _SQUAD_PLAYER_RE.search(row_html)
+            if not player_m:
+                continue
+            athlete_href = html_lib.unescape(player_m.group(1).strip())
+            player_url = (
+                athlete_href
+                if athlete_href.startswith("http")
+                else f"https://globalsportsarchive.com{athlete_href}"
             )
+            inner_player = player_m.group(2)
+            full_span = re.search(r'gsa-d-sm-md-none[^>]*>(.*?)</div>', inner_player, re.IGNORECASE | re.DOTALL)
+            full_name = _clean_text(full_span.group(1) if full_span else inner_player)
+            if not full_name:
+                continue
+
+            no_m = _SQUAD_NO_RE.search(row_html)
+            shirt_number = parse_optional_int(_clean_text(no_m.group(1))) if no_m else None
+
+            pos_m = _SQUAD_POS_RE.search(row_html)
+            raw_pos = _clean_text(pos_m.group(1)) if pos_m else None
+            pos_code, pos_label = normalize_position(raw_pos)
+
+            nat_m = _SQUAD_NATION_RE.search(row_html)
+            nationality = _normalize_gsa_country(nat_m.group(1)) if nat_m else None
+
+            raw_items = [_clean_text(x) for x in _SQUAD_ITEM_RE.findall(row_html)]
+            col_values: dict[str, int | None] = {}
+            for idx, col_label in enumerate(header_items):
+                if idx < len(raw_items):
+                    col_values[col_label] = parse_optional_int(raw_items[idx])
+
+            age_val = col_values.get("age")
+            age = age_val if age_val is not None and 14 <= age_val <= 55 else None
+            app_val = col_values.get("app")
+            min_val = col_values.get("min")
+            g_val = col_values.get("g")
+            ast_val = col_values.get("ast")
+            yc_val = col_values.get("yc")
+            second_yc_val = col_values.get("2yc")
+            rc_val = col_values.get("rc")
+
+            has_real_match_tracking = (app_val is not None and app_val > 0) or (
+                min_val is not None and min_val > 0
+            )
+            stats_json: dict[str, Any] = {
+                "stats_provenance": "gsa_competition_squad_table",
+            }
+            if age is not None:
+                stats_json["age"] = age
+            if has_real_match_tracking:
+                if app_val is not None:
+                    stats_json["appearances"] = app_val
+                if min_val is not None and min_val > 0:
+                    stats_json["minutes"] = min_val
+                if g_val is not None:
+                    stats_json["goals"] = g_val
+                if ast_val is not None and ast_val > 0:
+                    stats_json["assists"] = ast_val
+                if yc_val is not None:
+                    stats_json["yellow_cards"] = yc_val
+                if second_yc_val is not None:
+                    stats_json["second_yellow_cards"] = second_yc_val
+                if rc_val is not None:
+                    stats_json["red_cards"] = rc_val
+                stats_json["source_stats_verified"] = True
+            elif g_val is not None and g_val > 0:
+                stats_json["goals"] = g_val
+                stats_json["source_stats_verified"] = True
+
+            first_name, last_name = split_player_name(full_name)
+            dedupe_key = make_player_dedupe_key(bundle.season, club_slug, full_name)
+            existing = players_by_key.get(dedupe_key)
+            if existing is not None:
+                if existing.shirt_number is None and shirt_number is not None:
+                    existing.shirt_number = shirt_number
+                if existing.position_code is None and pos_code is not None:
+                    existing.position_code = pos_code
+                    existing.position_label = pos_label
+                if existing.nationality is None and nationality is not None:
+                    existing.nationality = nationality
+                if existing.first_name is None and first_name is not None:
+                    existing.first_name = first_name
+                if existing.last_name is None and last_name is not None:
+                    existing.last_name = last_name
+                for k, v in stats_json.items():
+                    existing.stats_json.setdefault(k, v)
+                existing.payload_hash = compute_payload_hash(
+                    {
+                        "season": bundle.season,
+                        "club_slug": club_slug,
+                        "full_name": strip_accents_and_punct(existing.full_name),
+                        "position_code": existing.position_code,
+                        "nationality": existing.nationality,
+                        "stats": existing.stats_json,
+                    }
+                )
+                parsed_records.append(existing)
+                continue
+
+            rec = PlayerRecord(
+                source=self.source_name,
+                url=player_url,
+                season=bundle.season,
+                club_slug=club_slug,
+                club_name=club_name,
+                full_name=full_name,
+                first_name=first_name,
+                last_name=last_name,
+                shirt_number=shirt_number,
+                position_code=pos_code,
+                position_label=pos_label,
+                nationality=nationality,
+                dedupe_key=dedupe_key,
+                payload_hash=compute_payload_hash(
+                    {
+                        "season": bundle.season,
+                        "club_slug": club_slug,
+                        "full_name": strip_accents_and_punct(full_name),
+                        "position_code": pos_code,
+                        "nationality": nationality,
+                        "stats": stats_json,
+                    }
+                ),
+                portrait_url=None,
+                profile_url=player_url,
+                stats_json=stats_json,
+                club_ownership_verified=False,
+                ownership_note=f"Effectif GSA ({squad_url}) : vérification club/éditoriale requise.",
+                raw_snapshot_hash=snap_hash,
+                validation_status=(
+                    ValidationStatus.REJECTED if season_status == "conflicting" else ValidationStatus.PENDING
+                ),
+                season_verified=season_verified,
+                detected_season=detected_season,
+                season_status=season_status,
+                season_provenance=provenance,
+                quarantine_reason=(
+                    f"Season mismatch: {detected_season} vs {bundle.season}"
+                    if season_status == "conflicting"
+                    else "Vérification officielle club requise avant publication joueur."
+                ),
+            )
+            players_by_key[dedupe_key] = rec
+            bundle.players.append(rec)
+            parsed_records.append(rec)
+        return parsed_records

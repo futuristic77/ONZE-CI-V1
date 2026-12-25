@@ -1,11 +1,13 @@
 import { Link } from '@tanstack/react-router'
 import { AlertCircle, ArrowLeft, ArrowRight, Database, Shield, Sparkles } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { DataStatusNotice } from '@/components/data-status-notice'
 import { ClubCrestBadge } from '@/components/onze-visuals'
 import { PlayerPortraitWithRating } from '@/components/player-rating-lockup'
 import { DEFAULT_SEASON, getDemoPublicPlayers, type PublicPlayerRecord } from '@/lib/player-analytics'
 import { buildWatchlistSections, type WatchlistSpotlightEntry } from '@/lib/player-spotlight'
+import { usePublishedOverlay } from '@/lib/published-context'
+import { adaptPublishedPlayerToPublicRecord } from '@/lib/published-merge'
 
 type WatchlistSourceMode = 'demo' | 'validated'
 
@@ -87,6 +89,8 @@ function WatchlistEditorialFeature({
     >
       <div className="onze-watchlist-entry-top">
         <PlayerPortraitWithRating
+          playerId={player.id}
+          playerSlug={player.slug}
           name={player.name}
           firstName={player.firstName}
           lastName={player.lastName}
@@ -107,6 +111,7 @@ function WatchlistEditorialFeature({
           <div className="onze-watchlist-club-meta">
             <ClubCrestBadge
               club={{
+                slug: player.clubSlug,
                 name: player.clubName,
                 shortName: player.clubShortName,
                 primaryColor: player.clubPrimaryColor,
@@ -152,11 +157,19 @@ function WatchlistEditorialFeature({
 }
 
 export function PlayersWatchlistView() {
+  const { snapshot } = usePublishedOverlay()
   const [sourceMode, setSourceMode] = useState<WatchlistSourceMode>('demo')
+  const userPickedRef = useRef(false)
   const [selectedSeason, setSelectedSeason] = useState<string>(DEFAULT_SEASON)
   const [validatedPlayers, setValidatedPlayers] = useState<PublicPlayerRecord[]>([])
   const [availableSeasons, setAvailableSeasons] = useState<string[]>([DEFAULT_SEASON])
   const [loadingValidated, setLoadingValidated] = useState(true)
+
+  useEffect(() => {
+    if (!userPickedRef.current && snapshot && snapshot.players.length > 0) {
+      setSourceMode('validated')
+    }
+  }, [snapshot])
 
   useEffect(() => {
     let cancelled = false
@@ -183,7 +196,16 @@ export function PlayersWatchlistView() {
   }, [selectedSeason])
 
   const demoPlayers = useMemo(() => getDemoPublicPlayers(selectedSeason), [selectedSeason])
-  const activePool = sourceMode === 'demo' ? demoPlayers : validatedPlayers
+  const publishedPool = useMemo(() => {
+    if (!snapshot || snapshot.players.length === 0) return []
+    return snapshot.players.map((p) => adaptPublishedPlayerToPublicRecord(p, snapshot))
+  }, [snapshot])
+  const activePool =
+    sourceMode === 'demo'
+      ? demoPlayers
+      : publishedPool.length > 0
+        ? publishedPool
+        : validatedPlayers
 
   const watchlist = useMemo(
     () => buildWatchlistSections(activePool, { season: selectedSeason }),
@@ -220,7 +242,10 @@ export function PlayersWatchlistView() {
               type="button"
               className={sourceMode === 'demo' ? 'is-active' : ''}
               aria-pressed={sourceMode === 'demo'}
-              onClick={() => setSourceMode('demo')}
+              onClick={() => {
+                userPickedRef.current = true
+                setSourceMode('demo')
+              }}
             >
               <Sparkles size={13} aria-hidden="true" />
               <span>Démonstration ({demoPlayers.length})</span>
@@ -229,10 +254,13 @@ export function PlayersWatchlistView() {
               type="button"
               className={sourceMode === 'validated' ? 'is-active' : ''}
               aria-pressed={sourceMode === 'validated'}
-              onClick={() => setSourceMode('validated')}
+              onClick={() => {
+                userPickedRef.current = true
+                setSourceMode('validated')
+              }}
             >
               <Database size={13} aria-hidden="true" />
-              <span>Données validées ({validatedPlayers.length})</span>
+              <span>Données validées ({Math.max(validatedPlayers.length, publishedPool.length)})</span>
             </button>
           </div>
         </div>
@@ -303,6 +331,8 @@ export function PlayersWatchlistView() {
         <section id="spotlight-headline" className="onze-watchlist-hero onze-lg-panel" aria-labelledby="headline-player-name">
           <div className="onze-watchlist-hero-visual">
             <PlayerPortraitWithRating
+              playerId={watchlist.headline.player.id}
+              playerSlug={watchlist.headline.player.slug}
               name={watchlist.headline.player.name}
               firstName={watchlist.headline.player.firstName}
               lastName={watchlist.headline.player.lastName}
@@ -325,6 +355,7 @@ export function PlayersWatchlistView() {
             <div className="onze-watchlist-club-meta">
               <ClubCrestBadge
                 club={{
+                  slug: watchlist.headline.player.clubSlug,
                   name: watchlist.headline.player.clubName,
                   shortName: watchlist.headline.player.clubShortName,
                   primaryColor: watchlist.headline.player.clubPrimaryColor,

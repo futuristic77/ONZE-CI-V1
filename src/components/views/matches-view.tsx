@@ -13,16 +13,21 @@ import { MatchSubstitutesView } from '@/components/match-substitutes'
 import { MatchPerformancePanel } from '@/components/match-performance-panel'
 import { getMatchDemoPerformance, type MatchDemoPerformance } from '@/lib/match-performance'
 import { ClubCrestBadge, GoldTrophyIcon, StadiumOutlineIcon } from '@/components/onze-visuals'
+import { usePublishedOverlay } from '@/lib/published-context'
+import {
+  formatFreshnessSummaryFr,
+  getMergedFixtures,
+  resolveMergedClub,
+  resolveMergedMatch,
+} from '@/lib/published-merge'
 import {
   FIXTURES,
-  getClubBySlug,
-  getMatchById,
-  getMatchLineup,
-  getMatchStatsData,
   type FixtureItem,
   type MatchStatComparison,
   type MatchStarter,
   type MatchUiStatus,
+  getMatchLineup,
+  getMatchStatsData,
 } from '@/lib/onze-data'
 
 function StatusBadge({ status, label }: { status: MatchUiStatus; label: string }) {
@@ -61,9 +66,10 @@ export function MatchGlassCard({
   match: FixtureItem
   variant?: 'hero' | 'grid'
 }) {
+  const { snapshot } = usePublishedOverlay()
   const uid = useId().replace(/:/g, '')
-  const homeClub = getClubBySlug(match.homeSlug)
-  const awayClub = getClubBySlug(match.awaySlug)
+  const homeClub = resolveMergedClub(match.homeSlug, snapshot)
+  const awayClub = resolveMergedClub(match.awaySlug, snapshot)
   const seasonLabel = match.season.replace('–', '-')
   const isGrid = variant === 'grid'
   const crestSize = isGrid ? 58 : 84
@@ -265,12 +271,22 @@ export function MatchHeroLiquidGlass({ match, footerSlot }: { match: FixtureItem
 }
 
 export function MatchesView() {
+  const { snapshot } = usePublishedOverlay()
   const [filterStatus, setFilterStatus] = useState<'all' | MatchUiStatus>('all')
-  const [selectedHeroId, setSelectedHeroId] = useState<string>(FIXTURES[0].id)
+  const [selectedHeroId, setSelectedHeroId] = useState<string>('')
 
-  const activeHero = getMatchById(selectedHeroId)
+  const hasPublishedMatches = Boolean(snapshot && snapshot.matches.length > 0)
+  const freshnessSummary = formatFreshnessSummaryFr(snapshot?.freshness)
+  const mergedFixtures = getMergedFixtures(snapshot)
+  const activeHero =
+    (selectedHeroId ? resolveMergedMatch(selectedHeroId, snapshot) : null) ??
+    mergedFixtures[0] ??
+    FIXTURES[0]
 
-  // The 5 distinct match states from file_000000003fac81f4abe4a1a73e3c0b25~2.jpg
+  const countByStatus = (st: MatchUiStatus) => mergedFixtures.filter((m) => m.status === st).length
+  const firstByStatus = (st: MatchUiStatus) => mergedFixtures.find((m) => m.status === st)
+
+  // Real counts when published matches are active; otherwise demo previews
   const fiveStatePreviews: Array<{
     status: MatchUiStatus
     title: string
@@ -279,55 +295,103 @@ export function MatchesView() {
     mainText: string
     subText: string
     variantClass: string
-  }> = [
-    {
-      status: 'scheduled',
-      title: 'À venir',
-      dotColor: '#0EA652',
-      matchId: 'san-pedro-rca-j12',
-      mainText: '16:00',
-      subText: 'Demain',
-      variantClass: 'is-state-scheduled',
-    },
-    {
-      status: 'live',
-      title: 'En direct',
-      dotColor: '#0EA652',
-      matchId: 'asec-afad-j12',
-      mainText: '2 – 1',
-      subText: "67e'",
-      variantClass: 'is-state-live',
-    },
-    {
-      status: 'finished',
-      title: 'Terminé',
-      dotColor: '#8B928D',
-      matchId: 'asec-sol-j11',
-      mainText: '2 – 1',
-      subText: 'Score final',
-      variantClass: 'is-state-finished',
-    },
-    {
-      status: 'postponed',
-      title: 'Reporté',
-      dotColor: '#F27D16',
-      matchId: 'lys-sol-j12',
-      mainText: 'Reporté',
-      subText: 'Nouvelle date à venir',
-      variantClass: 'is-state-postponed',
-    },
-    {
-      status: 'suspended',
-      title: 'Suspendu',
-      dotColor: '#8B928D',
-      matchId: 'afad-stade-j12',
-      mainText: 'Suspendu',
-      subText: 'Décision à venir',
-      variantClass: 'is-state-suspended',
-    },
-  ]
+  }> = hasPublishedMatches
+    ? [
+        {
+          status: 'scheduled',
+          title: 'À venir',
+          dotColor: '#0EA652',
+          matchId: firstByStatus('scheduled')?.id ?? activeHero.id,
+          mainText: String(countByStatus('scheduled')),
+          subText: 'Programmé(s)',
+          variantClass: 'is-state-scheduled',
+        },
+        {
+          status: 'live',
+          title: 'En direct',
+          dotColor: '#8B928D',
+          matchId: activeHero.id,
+          mainText: '0',
+          subText: 'Flux désactivé',
+          variantClass: 'is-state-suspended',
+        },
+        {
+          status: 'finished',
+          title: 'Terminé',
+          dotColor: '#0EA652',
+          matchId: firstByStatus('finished')?.id ?? activeHero.id,
+          mainText: String(countByStatus('finished')),
+          subText: 'Score final validé',
+          variantClass: 'is-state-finished',
+        },
+        {
+          status: 'postponed',
+          title: 'Reporté',
+          dotColor: '#F27D16',
+          matchId: firstByStatus('postponed')?.id ?? activeHero.id,
+          mainText: String(countByStatus('postponed')),
+          subText: 'Reporté(s)',
+          variantClass: 'is-state-postponed',
+        },
+        {
+          status: 'suspended',
+          title: 'Suspendu',
+          dotColor: '#8B928D',
+          matchId: firstByStatus('suspended')?.id ?? activeHero.id,
+          mainText: String(countByStatus('suspended')),
+          subText: 'Suspendu(s)',
+          variantClass: 'is-state-suspended',
+        },
+      ]
+    : [
+        {
+          status: 'scheduled',
+          title: 'À venir',
+          dotColor: '#0EA652',
+          matchId: 'san-pedro-rca-j12',
+          mainText: '16:00',
+          subText: 'Demain',
+          variantClass: 'is-state-scheduled',
+        },
+        {
+          status: 'live',
+          title: 'En direct',
+          dotColor: '#0EA652',
+          matchId: 'asec-afad-j12',
+          mainText: '2 – 1',
+          subText: "67e'",
+          variantClass: 'is-state-live',
+        },
+        {
+          status: 'finished',
+          title: 'Terminé',
+          dotColor: '#8B928D',
+          matchId: 'asec-sol-j11',
+          mainText: '2 – 1',
+          subText: 'Score final',
+          variantClass: 'is-state-finished',
+        },
+        {
+          status: 'postponed',
+          title: 'Reporté',
+          dotColor: '#F27D16',
+          matchId: 'lys-sol-j12',
+          mainText: 'Reporté',
+          subText: 'Nouvelle date à venir',
+          variantClass: 'is-state-postponed',
+        },
+        {
+          status: 'suspended',
+          title: 'Suspendu',
+          dotColor: '#8B928D',
+          matchId: 'afad-stade-j12',
+          mainText: 'Suspendu',
+          subText: 'Décision à venir',
+          variantClass: 'is-state-suspended',
+        },
+      ]
 
-  const list = FIXTURES.filter((m) => (filterStatus === 'all' ? true : m.status === filterStatus))
+  const list = mergedFixtures.filter((m) => (filterStatus === 'all' ? true : m.status === filterStatus))
 
   const statesRow = (
     <div className="match-states-grid" aria-label="États des rencontres">
@@ -388,9 +452,13 @@ export function MatchesView() {
   return (
     <div className="page-shell" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <DataStatusNotice
-        status="demo"
+        status={hasPublishedMatches ? 'official_verified' : 'demo'}
         sectionLabel="Matchs · Calendrier & Résultats"
-        detail="Les rencontres affichées ici relèvent du jeu de démonstration ; les scores collectés en STAGING restent isolés jusqu'à arbitrage éditorial."
+        detail={
+          hasPublishedMatches
+            ? `${freshnessSummary ? `${freshnessSummary} · ` : ''}${mergedFixtures.length} rencontre(s) publiée(s) après validation humaine (cache #${snapshot?.cacheVersion ?? 1}). Mode direct désactivé sans flux fiable.`
+            : "Les rencontres affichées ici relèvent du jeu de démonstration ; les scores collectés en STAGING restent isolés jusqu'à arbitrage éditorial."
+        }
         compact
       />
 
@@ -526,20 +594,43 @@ function getDuelRating(
 }
 
 export function MatchDetailView({ matchId }: { matchId: string }) {
-  const match = getMatchById(matchId)
-  const homeClub = getClubBySlug(match.homeSlug)
-  const awayClub = getClubBySlug(match.awaySlug)
+  const { snapshot } = usePublishedOverlay()
+  const resolved = resolveMergedMatch(matchId, snapshot)
+  const publishedMeta = snapshot?.matches.find((m) => m.id === matchId || m.dedupeKey === matchId) ?? null
+  const isPublishedMatch = Boolean(publishedMeta)
+  const [activeTab, setActiveTab] = useState<MatchDetailTab>('apercu')
+
+  if (!resolved) {
+    return (
+      <div className="page-shell match-detail-shell">
+        <section className="section-card">
+          <h1 className="section-title">Rencontre introuvable ou en attente de validation</h1>
+          <p className="text-xs text-[#5C645E] mt-2">
+            Ce match n&apos;est pas publié dans le jeu de données officiel validé.
+          </p>
+        </section>
+      </div>
+    )
+  }
+
+  const match = resolved
+  const homeClub = resolveMergedClub(match.homeSlug, snapshot)
+  const awayClub = resolveMergedClub(match.awaySlug, snapshot)
   const lineup = getMatchLineup(match)
   const performance = getMatchDemoPerformance(match, lineup)
   const matchStats = getMatchStatsData(match)
-  const [activeTab, setActiveTab] = useState<MatchDetailTab>('apercu')
+  const freshnessSummary = formatFreshnessSummaryFr(snapshot?.freshness)
 
   return (
     <div className="page-shell match-detail-shell">
       <DataStatusNotice
-        status="demo"
+        status={isPublishedMatch ? 'official_verified' : 'demo'}
         sectionLabel="Fiche de match"
-        detail="Compositions, chronologie et statistiques détaillées affichées en démonstration ; en mode réel gratuit, les statistiques détaillées non fournies par la source sont marquées « Donnée indisponible »."
+        detail={
+          isPublishedMatch
+            ? `${freshnessSummary ? `${freshnessSummary} · ` : ''}Score validé publié depuis /administration (source : ${publishedMeta?.source?.toUpperCase() ?? 'STAGING'}). Les compositions, chronologies, possession et xG non fournis restent marqués « Donnée indisponible ».`
+            : 'Compositions, chronologie et statistiques détaillées affichées en démonstration ; en mode réel gratuit, les statistiques détaillées non fournies par la source sont marquées « Donnée indisponible ».'
+        }
         compact
       />
 
@@ -575,7 +666,51 @@ export function MatchDetailView({ matchId }: { matchId: string }) {
         </div>
       </div>
 
-      {activeTab === 'apercu' && (
+      {activeTab === 'apercu' && isPublishedMatch && (
+        <section key="apercu-real" className="section-card match-glass-panel onze-tab-stage" aria-label="Aperçu officiel du match">
+          <div className="section-header-row" style={{ marginBottom: 14 }}>
+            <div>
+              <span className="section-kicker">DONNÉES VALIDÉES</span>
+              <h2 className="section-title">Informations officielles de la rencontre</h2>
+            </div>
+          </div>
+          <div className="season-stats-grid tabular-nums" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+            <div className="season-stat-box">
+              <label>Score validé</label>
+              <strong>
+                {match.homeScore !== null && match.awayScore !== null ? `${match.homeScore} – ${match.awayScore}` : 'À venir'}
+              </strong>
+              <small>{match.statusLabel}</small>
+            </div>
+            <div className="season-stat-box">
+              <label>Journée &amp; Saison</label>
+              <strong>J{match.matchday}</strong>
+              <small>{match.season}</small>
+            </div>
+            <div className="season-stat-box">
+              <label>Lieu</label>
+              <strong style={{ fontSize: 13 }}>{match.venue}</strong>
+              <small>{match.dateLabel}</small>
+            </div>
+            <div className="season-stat-box">
+              <label>Source validée</label>
+              <strong>{publishedMeta?.source?.toUpperCase() ?? 'STAGING'}</strong>
+              <small>Arbitrage humain validé</small>
+            </div>
+          </div>
+          <div className="onze-empty-stat-state" role="status" style={{ marginTop: 14 }}>
+            <div>
+              <strong>Chronologie détaillée indisponible</strong>
+              <p>
+                Les minutes de buts, cartons, possession et xG ne sont pas publiés par les sources publiques gratuites
+                vérifiées. Aucune donnée fictive n&apos;est affichée.
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'apercu' && !isPublishedMatch && (
         <div key="apercu" className="match-overview-grid onze-tab-stage">
           <section className="section-card match-glass-panel" aria-label="Chronologie du match">
             <div className="section-header-row" style={{ marginBottom: 14 }}>
@@ -652,7 +787,20 @@ export function MatchDetailView({ matchId }: { matchId: string }) {
         </div>
       )}
 
-      {activeTab === 'compositions' && (
+      {activeTab === 'compositions' && isPublishedMatch && (
+        <section key="compositions-real" className="section-card match-glass-panel onze-tab-stage">
+          <div className="onze-empty-stat-state" role="status">
+            <div>
+              <strong>Compositions indisponibles</strong>
+              <p>
+                Les onze de départ officiels ne sont pas fournis par les sources publiques vérifiées pour cette rencontre.
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'compositions' && !isPublishedMatch && (
         <div key="compositions" className="match-compositions-stack onze-tab-stage">
           <section className="fc-duels-section" aria-label="Duels clés entre joueurs vedettes">
             <div className="section-header-row" style={{ marginBottom: 10 }}>
@@ -706,7 +854,18 @@ export function MatchDetailView({ matchId }: { matchId: string }) {
         </div>
       )}
 
-      {activeTab === 'remplacants' && (
+      {activeTab === 'remplacants' && isPublishedMatch && (
+        <section key="remplacants-real" className="section-card match-glass-panel onze-tab-stage">
+          <div className="onze-empty-stat-state" role="status">
+            <div>
+              <strong>Remplaçants indisponibles</strong>
+              <p>Les feuilles de match complètes ne sont pas disponibles dans la source vérifiée.</p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'remplacants' && !isPublishedMatch && (
         <div key="remplacants" className="onze-tab-stage">
           <MatchSubstitutesView
             match={match}
@@ -717,7 +876,21 @@ export function MatchDetailView({ matchId }: { matchId: string }) {
         </div>
       )}
 
-      {activeTab === 'stats' && (
+      {activeTab === 'stats' && isPublishedMatch && (
+        <section key="stats-real" className="section-card match-glass-panel onze-tab-stage">
+          <div className="onze-empty-stat-state" role="status">
+            <div>
+              <strong>Statistiques avancées indisponibles</strong>
+              <p>
+                La possession, les tirs, les corners, les fautes et les xG ne sont pas fournis gratuitement par une
+                source publique autorisée.
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'stats' && !isPublishedMatch && (
         <section key="stats" className="section-card match-glass-panel onze-tab-stage" aria-label="Statistiques complètes du match">
           <div className="section-header-row" style={{ marginBottom: 14 }}>
             <div>

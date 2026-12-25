@@ -10,8 +10,8 @@ import {
 } from '../lib/server/admin-governance.ts'
 import {
   EDITORIAL_ACTION_NAMES,
-  enrichGovernanceStateWithEditorial,
-  executeEditorialAction,
+  enrichGovernanceStateWithEditorialAsync,
+  executeEditorialActionAsync,
 } from '../lib/server/editorial-actions.ts'
 import { redactSecrets } from '../lib/server/python-scraper-bridge.ts'
 
@@ -39,7 +39,7 @@ export async function handleAdminGovernanceGet(
       getAdminGovernanceStateAsync(sourceEnv),
       repo.loadStore(),
     ])
-    const state = enrichGovernanceStateWithEditorial(baseState, store, sourceEnv)
+    const state = await enrichGovernanceStateWithEditorialAsync(baseState, store, sourceEnv)
     return jsonResponse({ ok: true, actor: auth.actor, state }, 200)
   } catch (err) {
     if (err instanceof GovernanceError) {
@@ -84,14 +84,14 @@ export async function handleAdminGovernancePost(
         getAdminGovernanceStateAsync(sourceEnv),
         repo.loadStore(),
       ])
-      const { message, extra } = executeEditorialAction({
+      const { message, extra } = await executeEditorialActionAsync({
         payload,
         actor: auth.actor,
         store,
         environmentMode: repo.environmentMode,
         sourceEnv,
       })
-      const state = enrichGovernanceStateWithEditorial(baseState, store, sourceEnv)
+      const state = await enrichGovernanceStateWithEditorialAsync(baseState, store, sourceEnv)
       return jsonResponse({ ok: true, message, ...(extra ? { extra } : {}), state }, 200)
     }
 
@@ -102,7 +102,7 @@ export async function handleAdminGovernancePost(
     )
     const repo = createGovernanceRepository(sourceEnv)
     const store = await repo.loadStore()
-    const state = enrichGovernanceStateWithEditorial(result.state, store, sourceEnv)
+    const state = await enrichGovernanceStateWithEditorialAsync(result.state, store, sourceEnv)
     return jsonResponse({ ...result, state }, 200)
   } catch (err) {
     if (err instanceof GovernanceError) {

@@ -62,12 +62,14 @@ class AfadCollector(BaseCollector):
         standings_url: str | None = None,
         club_match_urls: list[str] | None = None,
         squad_urls: list[str] | None = None,
+        collect_player_profiles: bool = False,
     ) -> None:
         super().__init__(http_client=http_client)
         self.home_url = home_url
         self.standings_url = standings_url
         self.club_match_urls = list(club_match_urls) if club_match_urls is not None else []
         self.squad_urls = squad_urls if squad_urls is not None else ["https://afad.ci/equipe/"]
+        self.collect_player_profiles = collect_player_profiles
 
     def collect(self, season: str) -> CollectionBundle:
         bundle = CollectionBundle(source=self.source_name, season=season, provider_mode=self.provider_mode)
@@ -213,6 +215,37 @@ class AfadCollector(BaseCollector):
                         detection=squad_detection,
                         records=players,
                     )
+                if self.collect_player_profiles:
+                    for p in players:
+                        if p.validation_status == ValidationStatus.REJECTED or not p.profile_url:
+                            continue
+                        if "/joueur/" not in p.profile_url:
+                            continue
+                        prof_resp, _ = self.fetch_and_snapshot(bundle, p.profile_url)
+                        if prof_resp is None or not prof_resp.body:
+                            continue
+                        prof = self.parse_player_profile_html(prof_resp.body)
+                        foreign_club = prof.get("foreign_club")
+                        if foreign_club:
+                            p.club_ownership_verified = False
+                            p.validation_status = ValidationStatus.REJECTED
+                            p.quarantine_reason = f"AFAD player profile lists foreign club '{foreign_club}'"
+                            continue
+                        if prof.get("nationality") and not p.nationality:
+                            p.nationality = str(prof["nationality"])
+                        if prof.get("current_club"):
+                            p.stats_json["current_club_label"] = str(prof["current_club"])
+                        if prof:
+                            p.payload_hash = compute_payload_hash(
+                                {
+                                    "club_slug": p.club_slug,
+                                    "full_name": p.full_name,
+                                    "shirt_number": p.shirt_number,
+                                    "position_code": p.position_code,
+                                    "nationality": p.nationality,
+                                    "profile_url": p.profile_url,
+                                }
+                            )
                 self.apply_provenance_metadata(
                     players,
                     source_published_at=self.extract_source_published_at(squad_resp),
@@ -221,6 +254,31 @@ class AfadCollector(BaseCollector):
                 bundle.players.extend(players)
 
         return bundle
+
+    @classmethod
+    def parse_player_profile_html(cls, html: str) -> dict[str, str]:
+        doc = parse_html(html)
+        details: dict[str, str] = {}
+        dl = doc.find("dl", class_="sp-player-details")
+        if not dl:
+            return details
+        dts = dl.find_all("dt")
+        dds = dl.find_all("dd")
+        for dt, dd in zip(dts, dds):
+            key = strip_accents_and_punct(dt.get_text())
+            val = html_lib.unescape(dd.get_text()).strip()
+            if not val or val in {"-", "N/A", "N/C"}:
+                continue
+            if "nationalite" in key:
+                details["nationality"] = val
+            elif "position" in key:
+                details["position"] = val
+            elif "equipe actuelle" in key:
+                details["current_club"] = val
+                foreign = cls._detect_other_club_mention(val)
+                if foreign:
+                    details["foreign_club"] = foreign
+        return details
 
     @staticmethod
     def is_allowed_afad_squad_url(url: str) -> bool:

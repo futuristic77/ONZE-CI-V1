@@ -24,7 +24,12 @@ import {
   applyPublicationBatch,
   evaluatePublicationSimulation,
   isStandingMathValid,
+  promoteValidatedGovernanceToOverlay,
 } from './publication-engine.ts'
+import {
+  loadEditorialOverlayAsync,
+  saveEditorialOverlayAsync,
+} from './staging-editorial-adapter.ts'
 
 export const EDITORIAL_ACTION_NAMES = new Set([
   'upsert_club',
@@ -38,6 +43,7 @@ export const EDITORIAL_ACTION_NAMES = new Set([
   'publish_to_onze_ci',
   'rollback_publication',
   'update_media_meta',
+  'promote_validated_staging',
 ])
 
 const VALID_PUB_STATUSES = new Set<PublicationWorkflowStatus>([
@@ -73,18 +79,26 @@ function clampHexColor(raw: unknown, fallback: string): string {
  * Enriches any GovernanceState with Phase 3.32 editorial overlay data
  * (multi-source registry, clubs/players/matches overlays, standings, stats, media, publications, settings).
  */
-export function enrichGovernanceStateWithEditorial(
+export function applyEditorialEnrichment(
   state: AdminGovernanceState,
   store: GovernanceStore,
-  sourceEnv: NodeJS.ProcessEnv = process.env,
+  overlay: EditorialOverlayStore,
 ): AdminGovernanceState {
-  const overlay = loadEditorialOverlay(sourceEnv)
   const mergedClubs = mergeClubsWithOverlay(state.clubs, overlay)
 
   // Merge player overrides without altering quarantined base players
   const playersById = new Map(state.players.map((p) => [p.id, p]))
+  const playersBySlug = new Map(state.players.map((p) => [p.slug ?? '', p]))
+  const playersByDedupe = new Map(state.players.map((p) => [p.dedupeKey, p]))
   const extraPlayers = overlay.players
-    .filter((op) => op.isCustom || !playersById.has(op.id))
+    .filter((op) => {
+      if (op.isCustom) return true
+      if (playersById.has(op.id)) return false
+      if (op.slug && playersBySlug.has(op.slug)) return false
+      const synthKey = `player:${op.season}:${op.clubSlug}:${op.slug}`
+      if (playersByDedupe.has(synthKey)) return false
+      return true
+    })
     .map((op) => ({
       id: op.id,
       slug: op.slug,
@@ -97,6 +111,8 @@ export function enrichGovernanceStateWithEditorial(
       positionCode: op.positionCode,
       positionLabel: op.positionGroup,
       nationality: op.nationality,
+      dateOfBirth: op.dateOfBirth ?? null,
+      age: op.age ?? null,
       portraitUrl: op.portraitUrl,
       source: op.source,
       sourceUrl: '',
@@ -114,7 +130,9 @@ export function enrichGovernanceStateWithEditorial(
       photoCrop: op.photoCrop,
       biography: op.biography,
       height: op.height,
+      weight: op.weight ?? null,
       preferredFoot: op.preferredFoot,
+      clubTransferHistory: op.clubTransferHistory,
       seasonStats: op.seasonStats,
     }))
   const mergedPlayers = [
@@ -128,15 +146,19 @@ export function enrichGovernanceStateWithEditorial(
         clubName: ov.clubName,
         positionCode: ov.positionCode,
         positionLabel: ov.positionGroup,
-        shirtNumber: ov.shirtNumber,
-        nationality: ov.nationality,
+        shirtNumber: ov.shirtNumber ?? p.shirtNumber ?? null,
+        nationality: ov.nationality ?? p.nationality ?? null,
+        dateOfBirth: ov.dateOfBirth ?? p.dateOfBirth ?? null,
+        age: ov.age ?? p.age ?? null,
         portraitUrl: ov.portraitUrl ?? p.portraitUrl,
         photoVersion: ov.photoVersion,
         photoCrop: ov.photoCrop,
         biography: ov.biography,
-        height: ov.height,
+        height: ov.height ?? p.height ?? null,
+        weight: ov.weight ?? p.weight ?? null,
         preferredFoot: ov.preferredFoot,
-        seasonStats: ov.seasonStats,
+        clubTransferHistory: ov.clubTransferHistory ?? p.clubTransferHistory,
+        seasonStats: ov.seasonStats ?? p.seasonStats,
         publicationStatus: ov.publicationStatus,
       }
     }),
@@ -243,6 +265,16 @@ export function enrichGovernanceStateWithEditorial(
     ...state.auditLogs,
   ].slice(0, 200)
 
+  const standingsBySlug = new Map(
+    (store.standings ?? []).map((s) => [s.clubSlug, s]),
+  )
+  for (const ovStanding of overlay.standings) {
+    standingsBySlug.set(ovStanding.clubSlug, ovStanding)
+  }
+  const mergedStandings = Array.from(standingsBySlug.values()).sort(
+    (a, b) => a.rank - b.rank || b.points - a.points || a.clubName.localeCompare(b.clubName, 'fr'),
+  )
+
   return {
     ...state,
     clubs: mergedClubs,
@@ -250,9 +282,9 @@ export function enrichGovernanceStateWithEditorial(
     matches: mergedMatches,
     auditLogs: mergedAudit,
     sourceRegistry: buildSourceRegistry(store, overlay),
-    standings: overlay.standings,
+    standings: mergedStandings,
     statsEntries: overlay.statsEntries,
-    mediaAssets: overlay.mediaAssets.filter((m) => !m.archived),
+    mediaAssets: overlay.mediaAssets,
     publications: overlay.publications,
     settings: overlay.settings,
     cacheVersion: overlay.cacheVersion,
@@ -264,19 +296,37 @@ export function enrichGovernanceStateWithEditorial(
   }
 }
 
-export function executeEditorialAction(params: {
+export function enrichGovernanceStateWithEditorial(
+  state: AdminGovernanceState,
+  store: GovernanceStore,
+  sourceEnv: NodeJS.ProcessEnv = process.env,
+): AdminGovernanceState {
+  const overlay = loadEditorialOverlay(sourceEnv)
+  return applyEditorialEnrichment(state, store, overlay)
+}
+
+export async function enrichGovernanceStateWithEditorialAsync(
+  state: AdminGovernanceState,
+  store: GovernanceStore,
+  sourceEnv: NodeJS.ProcessEnv = process.env,
+): Promise<AdminGovernanceState> {
+  const overlay = await loadEditorialOverlayAsync(sourceEnv)
+  return applyEditorialEnrichment(state, store, overlay)
+}
+
+function applyEditorialActionToOverlay(params: {
+  overlay: EditorialOverlayStore
   payload: Record<string, unknown>
   actor: AdminActor
   store: GovernanceStore
   environmentMode: 'local_sandbox_non_destructive' | 'staging_supabase'
-  sourceEnv?: NodeJS.ProcessEnv
 }): {
   message: string
   extra?: Record<string, unknown>
+  dirty: boolean
 } {
-  const { payload, actor, store, environmentMode, sourceEnv = process.env } = params
+  const { overlay, payload, actor, store, environmentMode } = params
   const action = String(payload.action ?? '')
-  const overlay: EditorialOverlayStore = loadEditorialOverlay(sourceEnv)
   const now = new Date().toISOString()
   const actorLabel = actor.email ?? actor.id
   let message = 'Modification enregistrée en brouillon.'
@@ -412,13 +462,17 @@ export function executeEditorialAction(params: {
         positionGroup,
         positionCode: String(payload.positionCode ?? existing?.positionCode ?? positionGroup.slice(0, 3).toUpperCase()).trim(),
         shirtNumber: optNum(payload.shirtNumber),
-        nationality: String(payload.nationality ?? '').trim() || null,
+        nationality: String(payload.nationality ?? existing?.nationality ?? '').trim() || null,
+        dateOfBirth: String(payload.dateOfBirth ?? existing?.dateOfBirth ?? '').trim() || null,
+        age: optNum(payload.age ?? existing?.age),
         biography: String(payload.biography ?? '').trim() || null,
-        height: String(payload.height ?? '').trim() || null,
+        height: String(payload.height ?? existing?.height ?? '').trim() || null,
+        weight: String(payload.weight ?? existing?.weight ?? '').trim() || null,
         preferredFoot: String(payload.preferredFoot ?? '').trim() || null,
         portraitUrl: existing?.portraitUrl ?? null,
         photoVersion: existing?.photoVersion ?? 1,
         photoCrop: existing?.photoCrop ?? null,
+        ...(existing?.clubTransferHistory ? { clubTransferHistory: existing.clubTransferHistory } : {}),
         seasonStats: {
           appearances: optNum(rawStats.appearances ?? existing?.seasonStats.appearances),
           starts: optNum(rawStats.starts ?? existing?.seasonStats.starts),
@@ -427,6 +481,10 @@ export function executeEditorialAction(params: {
           assists: optNum(rawStats.assists ?? existing?.seasonStats.assists),
           yellowCards: optNum(rawStats.yellowCards ?? existing?.seasonStats.yellowCards),
           redCards: optNum(rawStats.redCards ?? existing?.seasonStats.redCards),
+          saves: optNum(rawStats.saves ?? existing?.seasonStats.saves),
+          goalsConceded: optNum(rawStats.goalsConceded ?? existing?.seasonStats.goalsConceded),
+          cleanSheets: optNum(rawStats.cleanSheets ?? existing?.seasonStats.cleanSheets),
+          shotsOnTargetFaced: optNum(rawStats.shotsOnTargetFaced ?? existing?.seasonStats.shotsOnTargetFaced),
         },
         verifiedStats: Boolean(payload.verifiedStats),
         source: String(payload.source ?? 'manual_admin'),
@@ -666,6 +724,22 @@ export function executeEditorialAction(params: {
       break
     }
 
+    case 'promote_validated_staging': {
+      const promotionResult = promoteValidatedGovernanceToOverlay({
+        store,
+        overlay,
+        actor,
+        season: typeof payload.season === 'string' ? payload.season : store.season,
+      })
+      extra = { promotionResult }
+      const totalPromoted = promotionResult.promotedIds.length
+      message =
+        totalPromoted > 0
+          ? `${totalPromoted} entité(s) STAGING validée(s) importée(s) en brouillon prêt à publier (${promotionResult.promotedCounts.clubs} clubs, ${promotionResult.promotedCounts.matches} matchs, ${promotionResult.promotedCounts.standings} classements, ${promotionResult.promotedCounts.players} joueurs).`
+          : 'Aucune nouvelle entité STAGING validée à importer (les éléments validés sont déjà en brouillon ou publiés).'
+      break
+    }
+
     case 'simulate_publication': {
       const selectedEntityIds = Array.isArray(payload.selectedEntityIds)
         ? payload.selectedEntityIds.map(String)
@@ -681,7 +755,7 @@ export function executeEditorialAction(params: {
       message = simulation.canPublish
         ? `Simulation réussie : ${simulation.readyIds.length} élément(s) prêt(s) à publier sur ONZE CI.`
         : `Simulation : ${simulation.readyIds.length} élément(s) prêt(s) — vérification ou sélection requise.`
-      return { message, extra }
+      return { message, extra, dirty: false }
     }
 
     case 'publish_to_onze_ci': {
@@ -749,6 +823,13 @@ export function executeEditorialAction(params: {
           if (med && med.publicationStatus === 'published') {
             med.publicationStatus = 'ready_to_publish'
             med.visibility = 'draft'
+            for (const c of overlay.clubs) {
+              if (c.logoUrl?.includes(med.id)) c.logoUrl = null
+              if (c.coverUrl?.includes(med.id)) c.coverUrl = null
+            }
+            for (const p of overlay.players) {
+              if (p.portraitUrl?.includes(med.id)) p.portraitUrl = null
+            }
             reverted += 1
           }
         }
@@ -763,6 +844,59 @@ export function executeEditorialAction(params: {
       throw new GovernanceError(400, `Action éditoriale inconnue : ${action}.`)
   }
 
-  saveEditorialOverlay(overlay, sourceEnv)
-  return { message, extra }
+  return { message, extra, dirty: true }
+}
+
+export function executeEditorialAction(params: {
+  payload: Record<string, unknown>
+  actor: AdminActor
+  store: GovernanceStore
+  environmentMode: 'local_sandbox_non_destructive' | 'staging_supabase'
+  sourceEnv?: NodeJS.ProcessEnv
+}): {
+  message: string
+  extra?: Record<string, unknown>
+} {
+  const sourceEnv = params.sourceEnv ?? process.env
+  const overlay = loadEditorialOverlay(sourceEnv)
+  const result = applyEditorialActionToOverlay({
+    overlay,
+    payload: params.payload,
+    actor: params.actor,
+    store: params.store,
+    environmentMode: params.environmentMode,
+  })
+  if (result.dirty) {
+    saveEditorialOverlay(overlay, sourceEnv)
+  }
+  return { message: result.message, extra: result.extra }
+}
+
+export async function executeEditorialActionAsync(params: {
+  payload: Record<string, unknown>
+  actor: AdminActor
+  store: GovernanceStore
+  environmentMode: 'local_sandbox_non_destructive' | 'staging_supabase'
+  sourceEnv?: NodeJS.ProcessEnv
+}): Promise<{
+  message: string
+  extra?: Record<string, unknown>
+}> {
+  const sourceEnv = params.sourceEnv ?? process.env
+  const overlay = await loadEditorialOverlayAsync(sourceEnv)
+  const result = applyEditorialActionToOverlay({
+    overlay,
+    payload: params.payload,
+    actor: params.actor,
+    store: params.store,
+    environmentMode: params.environmentMode,
+  })
+  if (result.dirty) {
+    await saveEditorialOverlayAsync(overlay, {
+      actor: params.actor,
+      store: params.store,
+      sourceEnv,
+    })
+  }
+  return { message: result.message, extra: result.extra }
 }

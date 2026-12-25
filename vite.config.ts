@@ -91,7 +91,26 @@ export default defineConfig({
         navigateFallback: null,
         runtimeCaching: [
           {
-            urlPattern: ({ request }) => request.destination === 'image',
+            urlPattern: ({ url }) => url.pathname === '/api/published-content',
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'onze-ci-published-snapshot',
+              networkTimeoutSeconds: 4,
+              expiration: { maxEntries: 4, maxAgeSeconds: 300 },
+            },
+          },
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/media/'),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'onze-ci-published-media',
+              networkTimeoutSeconds: 4,
+              expiration: { maxEntries: 80, maxAgeSeconds: 604800 },
+            },
+          },
+          {
+            urlPattern: ({ request, url }) =>
+              request.destination === 'image' && !url.pathname.startsWith('/api/media/'),
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'onze-ci-images',

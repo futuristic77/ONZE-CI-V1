@@ -12,11 +12,17 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import type { AdminAuditEntry, CanonicalClubItem, ClubAliasItem } from '@/lib/admin-types'
+import type {
+  AdminAuditEntry,
+  AdminPlayerGovernanceItem,
+  CanonicalClubItem,
+  ClubAliasItem,
+} from '@/lib/admin-types'
 
 interface ClubsAliasesPanelProps {
   clubs: CanonicalClubItem[]
   aliases: ClubAliasItem[]
+  players?: AdminPlayerGovernanceItem[]
   auditLogs?: AdminAuditEntry[]
   busy: boolean
   onAction: (payload: Record<string, unknown>) => Promise<boolean>
@@ -45,6 +51,7 @@ function renderAliasStatusLabel(status: ClubAliasItem['validationStatus']) {
 export function ClubsAliasesPanel({
   clubs,
   aliases,
+  players = [],
   auditLogs = [],
   busy,
   onAction,
@@ -107,9 +114,55 @@ export function ClubsAliasesPanel({
     })
   }, [clubs, aliasesByClub, search])
 
+  const squadByClub = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        total: number
+        validated: number
+        pending: number
+        rejected: number
+        gk: number
+        def: number
+        mid: number
+        fwd: number
+        avgCompleteness: number
+      }
+    >()
+    const scoreSums = new Map<string, number>()
+    for (const p of players) {
+      if (p.season && p.season !== '2026-2027') continue
+      const cur = map.get(p.clubSlug) ?? {
+        total: 0,
+        validated: 0,
+        pending: 0,
+        rejected: 0,
+        gk: 0,
+        def: 0,
+        mid: 0,
+        fwd: 0,
+        avgCompleteness: 0,
+      }
+      cur.total += 1
+      if (p.validationStatus === 'validated') cur.validated += 1
+      else if (p.validationStatus === 'rejected') cur.rejected += 1
+      else cur.pending += 1
+      const pos = (p.positionCode ?? p.positionLabel ?? '').toUpperCase()
+      if (pos.includes('GK') || pos.includes('GARD')) cur.gk += 1
+      else if (pos.includes('DEF') || pos.includes('ARRI')) cur.def += 1
+      else if (pos.includes('MID') || pos.includes('MIL')) cur.mid += 1
+      else if (pos.includes('FWD') || pos.includes('ATT')) cur.fwd += 1
+      scoreSums.set(p.clubSlug, (scoreSums.get(p.clubSlug) ?? 0) + (p.completeness?.score ?? 0))
+      cur.avgCompleteness = Math.round((scoreSums.get(p.clubSlug) ?? 0) / cur.total)
+      map.set(p.clubSlug, cur)
+    }
+    return map
+  }, [players])
+
   const selectedClub =
     clubs.find((c) => c.canonicalSlug === selectedSlug) ?? filteredClubs[0] ?? clubs[0]
   const selectedAliases = aliasesByClub.get(selectedClub?.canonicalSlug ?? '') ?? []
+  const selectedSquad = squadByClub.get(selectedClub?.canonicalSlug ?? '')
   const pendingProposals = aliases.filter((a) => a.validationStatus === 'proposed')
 
   useEffect(() => {
@@ -386,7 +439,14 @@ export function ClubsAliasesPanel({
                     </div>
                   </div>
                   <div className="text-right shrink-0 tabular-nums">
-                    <div className="text-xs font-semibold text-[#141715]">{activeCount} actifs</div>
+                    <div className="text-xs font-semibold text-[#141715]">
+                      {activeCount} alias
+                      {(squadByClub.get(club.canonicalSlug)?.total ?? 0) > 0 && (
+                        <span className="text-[#0EA652] ml-1.5">
+                          · {squadByClub.get(club.canonicalSlug)!.validated}/{squadByClub.get(club.canonicalSlug)!.total} j.
+                        </span>
+                      )}
+                    </div>
                     {pendingCount > 0 && (
                       <div className="text-[11px] font-semibold text-[#F27D16]">{pendingCount} proposé(s)</div>
                     )}
@@ -536,6 +596,38 @@ export function ClubsAliasesPanel({
                   </div>
                 </form>
               )}
+
+              {/* 2026-2027 Squad Coverage Card */}
+              <div className="p-3 rounded-lg border border-[rgba(20,23,21,0.09)] bg-[#F8FAF9] grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs tabular-nums">
+                <div>
+                  <div className="text-[11px] text-[#5C645E] uppercase font-bold">Effectif 26/27</div>
+                  <div className="text-base font-extrabold text-[#141715]">
+                    {selectedSquad?.total ?? 0} observé(s)
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#5C645E] uppercase font-bold">Validés</div>
+                  <div className="text-base font-extrabold text-[#0EA652]">{selectedSquad?.validated ?? 0}</div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#5C645E] uppercase font-bold">À arbitrer</div>
+                  <div className="text-base font-extrabold text-[#F27D16]">{selectedSquad?.pending ?? 0}</div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#5C645E] uppercase font-bold">Postes (G/D/M/A)</div>
+                  <div className="font-semibold text-[#141715] mt-0.5">
+                    {selectedSquad
+                      ? `${selectedSquad.gk}/${selectedSquad.def}/${selectedSquad.mid}/${selectedSquad.fwd}`
+                      : '0/0/0/0'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#5C645E] uppercase font-bold">Complétude</div>
+                  <div className="text-base font-extrabold text-[#141715]">
+                    {selectedSquad ? `${selectedSquad.avgCompleteness}%` : '—'}
+                  </div>
+                </div>
+              </div>
 
               {/* Alias Table */}
               <div>

@@ -55,12 +55,24 @@ export interface EditorialPlayerOverride {
   positionCode: string
   shirtNumber: number | null
   nationality: string | null
+  dateOfBirth?: string | null
+  age?: number | null
   biography: string | null
   height: string | null
+  weight?: string | null
   preferredFoot: string | null
   portraitUrl: string | null
   photoVersion: number
   photoCrop: { x: number; y: number; zoom: number } | null
+  clubTransferHistory?: Array<{
+    fromClubSlug: string
+    fromClubName: string
+    toClubSlug: string
+    toClubName: string
+    season: string
+    recordedAt: string
+    note: string
+  }>
   seasonStats: {
     appearances: number | null
     starts: number | null
@@ -69,6 +81,10 @@ export interface EditorialPlayerOverride {
     assists: number | null
     yellowCards: number | null
     redCards: number | null
+    saves?: number | null
+    goalsConceded?: number | null
+    cleanSheets?: number | null
+    shotsOnTargetFaced?: number | null
   }
   verifiedStats: boolean
   source: string

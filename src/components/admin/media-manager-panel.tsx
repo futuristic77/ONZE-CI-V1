@@ -1,13 +1,16 @@
 import {
+  Archive,
   CheckCircle2,
   Crop,
+  Eye,
   Image as ImageIcon,
   Loader2,
+  Rocket,
   ShieldCheck,
   Trash2,
   UploadCloud,
 } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type {
   AdminMediaAssetItem,
   AdminPlayerGovernanceItem,
@@ -39,6 +42,89 @@ const ASSET_TYPE_OPTIONS: Array<{
   { value: 'editorial_image', label: 'Image éditoriale', entityType: 'editorial', hint: 'Média autorisé uniquement (max 5 Mo).' },
 ]
 
+function AuthorizedDraftPreview({
+  asset,
+  accessToken,
+}: {
+  asset: AdminMediaAssetItem
+  accessToken: string | null
+}) {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(false)
+
+  useEffect(() => {
+    return () => {
+      if (blobUrl) URL.revokeObjectURL(blobUrl)
+    }
+  }, [blobUrl])
+
+  async function loadSecurePreview() {
+    if (!accessToken || loading) return
+    setLoading(true)
+    setError(false)
+    try {
+      const res = await fetch(asset.url, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      })
+      if (!res.ok) {
+        setError(true)
+        return
+      }
+      const blob = await res.blob()
+      const nextUrl = URL.createObjectURL(blob)
+      setBlobUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev)
+        return nextUrl
+      })
+    } catch {
+      setError(true)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (blobUrl) {
+    return (
+      <img
+        src={blobUrl}
+        alt={asset.altText}
+        className="w-full h-full object-contain p-1"
+        style={
+          asset.cropHint
+            ? {
+                objectPosition: `${asset.cropHint.x}% ${asset.cropHint.y}%`,
+                transform: `scale(${asset.cropHint.zoom})`,
+              }
+            : undefined
+        }
+      />
+    )
+  }
+
+  return (
+    <div className="flex flex-col items-center gap-1.5 px-2 text-center">
+      <span className="text-[11px] font-semibold text-[#5C645E]">
+        Brouillon protégé ({asset.mimeType}) · v{asset.version}
+      </span>
+      {error && (
+        <span className="text-[10px] text-[#E53935]">Aperçu indisponible</span>
+      )}
+      {!asset.archived && accessToken && (
+        <button
+          type="button"
+          onClick={loadSecurePreview}
+          disabled={loading}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[rgba(20,23,21,0.18)] bg-white text-[11px] font-semibold text-[#141715]"
+        >
+          {loading ? <Loader2 size={11} className="animate-spin" /> : <Eye size={11} />}
+          <span>Prévisualiser</span>
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function MediaManagerPanel({
   mediaAssets,
   clubs,
@@ -65,14 +151,20 @@ export function MediaManagerPanel({
   const [uploadSuccess, setUploadSuccess] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [filterType, setFilterType] = useState<'all' | MediaAssetType>('all')
+  const [libraryTab, setLibraryTab] = useState<'active' | 'archived'>('active')
   const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null)
+  const [confirmPublishId, setConfirmPublishId] = useState<string | null>(null)
 
   const selectedConfig = ASSET_TYPE_OPTIONS.find((o) => o.value === assetType) ?? ASSET_TYPE_OPTIONS[0]
 
+  const activeCount = useMemo(() => mediaAssets.filter((m) => !m.archived).length, [mediaAssets])
+  const archivedCount = useMemo(() => mediaAssets.filter((m) => m.archived).length, [mediaAssets])
+
   const filteredAssets = useMemo(() => {
-    if (filterType === 'all') return mediaAssets
-    return mediaAssets.filter((m) => m.assetType === filterType)
-  }, [mediaAssets, filterType])
+    const byArchive = mediaAssets.filter((m) => (libraryTab === 'archived' ? m.archived : !m.archived))
+    if (filterType === 'all') return byArchive
+    return byArchive.filter((m) => m.assetType === filterType)
+  }, [mediaAssets, filterType, libraryTab])
 
   function handlePickedFile(file: File | null) {
     setUploadError(null)
@@ -171,17 +263,39 @@ export function MediaManagerPanel({
     }
   }
 
+  async function handleExplicitPublishMedia(asset: AdminMediaAssetItem) {
+    const ok = await onAction({
+      action: 'publish_to_onze_ci',
+      confirmed: true,
+      selectedEntityIds: [`media:${asset.id}`],
+      justification: `Publication média ${asset.assetType} pour ${asset.entityLabel}`,
+    })
+    if (ok) {
+      setConfirmPublishId(null)
+      try {
+        window.dispatchEvent(new CustomEvent('onze-ci:published'))
+        if (typeof BroadcastChannel !== 'undefined') {
+          const ch = new BroadcastChannel('onze-ci-published-updates')
+          ch.postMessage({ type: 'published', entityId: asset.entityId })
+          ch.close()
+        }
+      } catch {
+        // Ignore browser notification failure
+      }
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <section className="section-card flex flex-col gap-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <span className="section-kicker">GESTIONNAIRE DE MÉDIAS · STOCKAGE SÉCURISÉ</span>
+            <span className="section-kicker">GESTIONNAIRE DE MÉDIAS · STOCKAGE STAGING</span>
             <h2 className="section-title text-lg mt-0.5">
               Importer un logo, une photo joueur ou un visuel
             </h2>
             <p className="text-xs text-[#5C645E] mt-0.5">
-              Contrôle magic-bytes, assainissement SVG strict, brouillons isolés du public et versionnement automatique (`?v=N`).
+              Contrôle magic-bytes, assainissement SVG strict, brouillons isolés dans Storage et versionnement (`?v=N`).
             </p>
           </div>
           <span className="text-[11px] font-semibold text-[#003A1F] inline-flex items-center gap-1">
@@ -409,9 +523,35 @@ export function MediaManagerPanel({
 
       <section className="section-card flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="section-title text-base tabular-nums">
-            Bibliothèque de médias ({filteredAssets.length})
-          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="section-title text-base tabular-nums">
+              Bibliothèque de médias ({filteredAssets.length})
+            </h3>
+            <div className="inline-flex rounded-lg border border-[rgba(20,23,21,0.14)] overflow-hidden text-xs">
+              <button
+                type="button"
+                onClick={() => setLibraryTab('active')}
+                className={`px-2.5 py-1 font-semibold ${
+                  libraryTab === 'active'
+                    ? 'bg-[#141715] text-white'
+                    : 'bg-white text-[#5C645E]'
+                }`}
+              >
+                Actifs ({activeCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setLibraryTab('archived')}
+                className={`px-2.5 py-1 font-semibold inline-flex items-center gap-1 ${
+                  libraryTab === 'archived'
+                    ? 'bg-[#141715] text-white'
+                    : 'bg-white text-[#5C645E]'
+                }`}
+              >
+                <Archive size={12} /> Historique archivé ({archivedCount})
+              </button>
+            </div>
+          </div>
           <select
             value={filterType}
             onChange={(e) => setFilterType(e.target.value as 'all' | MediaAssetType)}
@@ -428,7 +568,9 @@ export function MediaManagerPanel({
 
         {filteredAssets.length === 0 ? (
           <p className="text-xs text-[#5C645E] py-4 text-center">
-            Aucun média importé pour le moment. Les brouillons restent invisibles du public jusqu&apos;à leur publication.
+            {libraryTab === 'archived'
+              ? 'Aucun média archivé dans l’historique.'
+              : "Aucun média actif pour le moment. Les brouillons restent invisibles du public jusqu'à leur publication."}
           </p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -438,12 +580,14 @@ export function MediaManagerPanel({
                 className="rounded-xl border border-[rgba(20,23,21,0.1)] bg-white p-3 flex flex-col gap-2"
               >
                 <div className="aspect-video rounded-lg bg-[#F5F7F6] border border-[rgba(20,23,21,0.08)] overflow-hidden grid place-items-center">
-                  {asset.visibility === 'public' ? (
-                    <img src={asset.url} alt={asset.altText} className="w-full h-full object-contain p-1" />
+                  {asset.visibility === 'public' && !asset.archived ? (
+                    <img
+                      src={asset.url}
+                      alt={asset.altText}
+                      className="w-full h-full object-contain p-1"
+                    />
                   ) : (
-                    <span className="text-[11px] font-semibold text-[#5C645E] px-2 text-center">
-                      Brouillon protégé ({asset.mimeType}) · v{asset.version}
-                    </span>
+                    <AuthorizedDraftPreview asset={asset} accessToken={accessToken} />
                   )}
                 </div>
                 <div className="text-xs min-w-0">
@@ -451,49 +595,62 @@ export function MediaManagerPanel({
                   <div className="text-[11px] text-[#5C645E] truncate">
                     {asset.assetType} · {Math.round(asset.sizeBytes / 1024)} Ko · v{asset.version}
                   </div>
+                  <div className="text-[11px] text-[#5C645E] truncate">
+                    Fichier : {asset.filename}
+                    {asset.replacesAssetId ? ` · Remplace ${asset.replacesAssetId}` : ''}
+                  </div>
                   <div className="text-[11px] font-semibold mt-0.5">
-                    {asset.visibility === 'public' ? (
-                      <span className="text-[#0EA652]">Publié (public)</span>
+                    {asset.archived ? (
+                      <span className="text-[#5C645E]">Archivé (historique conservé)</span>
+                    ) : asset.visibility === 'public' ? (
+                      <span className="text-[#0EA652]">Publié (public sur ONZE CI)</span>
                     ) : (
                       <span className="text-[#F27D16]">Brouillon (prêt à publier)</span>
                     )}
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-1.5 mt-auto pt-1">
-                  {asset.publicationStatus !== 'published' && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        onAction({
-                          action: 'update_media_meta',
-                          assetId: asset.id,
-                          publicationStatus: 'ready_to_publish',
-                        })
-                      }
-                      className="min-h-[34px] px-2.5 py-1 rounded border border-[#0EA652]/35 text-[11px] font-semibold text-[#003A1F] bg-[#0EA652]/8"
-                    >
-                      Prêt à publier
-                    </button>
-                  )}
-                  {confirmArchiveId === asset.id ? (
-                    <button
-                      type="button"
-                      onClick={() => handleArchive(asset.id)}
-                      className="min-h-[34px] px-2.5 py-1 rounded bg-[#E53935] text-white text-[11px] font-semibold"
-                    >
-                      Confirmer archivage
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmArchiveId(asset.id)}
-                      className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[rgba(229,57,53,0.3)] text-[11px] font-semibold text-[#E53935]"
-                    >
-                      <Trash2 size={12} /> Archiver
-                    </button>
-                  )}
-                </div>
+                {!asset.archived && (
+                  <div className="flex flex-wrap gap-1.5 mt-auto pt-1">
+                    {asset.publicationStatus !== 'published' && (
+                      confirmPublishId === asset.id ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleExplicitPublishMedia(asset)}
+                          className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0EA652] text-white text-[11px] font-semibold"
+                        >
+                          <Rocket size={12} /> Confirmer publication
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setConfirmPublishId(asset.id)}
+                          className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#0EA652]/35 text-[11px] font-semibold text-[#003A1F] bg-[#0EA652]/8"
+                        >
+                          <Rocket size={12} /> Publier ce média
+                        </button>
+                      )
+                    )}
+                    {confirmArchiveId === asset.id ? (
+                      <button
+                        type="button"
+                        onClick={() => handleArchive(asset.id)}
+                        className="min-h-[34px] px-2.5 py-1 rounded bg-[#E53935] text-white text-[11px] font-semibold"
+                      >
+                        Confirmer archivage
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmArchiveId(asset.id)}
+                        className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[rgba(229,57,53,0.3)] text-[11px] font-semibold text-[#E53935]"
+                      >
+                        <Trash2 size={12} /> Archiver
+                      </button>
+                    )}
+                  </div>
+                )}
               </article>
             ))}
           </div>

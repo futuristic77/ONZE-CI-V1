@@ -4,47 +4,76 @@ import { DataStatusNotice } from '@/components/data-status-notice'
 import { AnimatedNumber, RevealSection, staggerStyle } from '@/components/motion-primitives'
 import { ClubCrestBadge, StadiumOutlineIcon } from '@/components/onze-visuals'
 import { PlayerPortraitWithRating } from '@/components/player-rating-lockup'
-import { CLUBS, FIXTURES, NEWS_ITEMS, STANDINGS_BY_MODE, getClubBySlug } from '@/lib/onze-data'
-import { DEFAULT_SEASON, getDemoPublicPlayers, rankTopAssists, rankTopScorers } from '@/lib/player-analytics'
+import { CLUBS, FIXTURES, NEWS_ITEMS, STANDINGS_BY_MODE } from '@/lib/onze-data'
+import {
+  DEFAULT_SEASON,
+  getDemoPublicPlayers,
+  rankTopAssists,
+  rankTopScorers,
+  type RankedEntry,
+} from '@/lib/player-analytics'
+import { computePlayerEvaluation } from '@/lib/player-rating'
 import { usePublishedOverlay } from '@/lib/published-context'
+import {
+  adaptPublishedPlayerToPublicRecord,
+  formatFreshnessSummaryFr,
+  getMergedClubs,
+  getMergedFixtures,
+  resolveMergedClub,
+} from '@/lib/published-merge'
+
+function slugifyLeaderName(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
 
 export function HomeDashboard() {
-  const { snapshot, getMatchOverlay, getPlayerPhoto } = usePublishedOverlay()
+  const { snapshot, getPlayerPhoto } = usePublishedOverlay()
+  const hasPublishedMatches = Boolean(snapshot && snapshot.matches.length > 0)
+  const hasPublishedStandings = Boolean(snapshot && snapshot.standings.length > 0)
+  const hasPublishedClubs = Boolean(snapshot && snapshot.clubs.length > 0)
+  const hasPublishedPlayers = Boolean(snapshot && snapshot.players.length > 0)
   const hasPublishedData = Boolean(
     snapshot &&
-      (snapshot.clubs.length > 0 ||
-        snapshot.players.length > 0 ||
-        snapshot.matches.length > 0 ||
-        snapshot.standings.length > 0 ||
+      (hasPublishedClubs ||
+        hasPublishedPlayers ||
+        hasPublishedMatches ||
+        hasPublishedStandings ||
+        snapshot.statsEntries.length > 0 ||
         Object.keys(snapshot.mediaByEntity).length > 0),
   )
 
-  const featuredMatches = FIXTURES
-    .filter((match) => match.featuredOrder !== undefined)
-    .sort((a, b) => a.featuredOrder! - b.featuredOrder!)
-    .slice(0, 4)
-    .map((match) => {
-      const ov = getMatchOverlay(match.id)
-      if (!ov) return match
-      return {
-        ...match,
-        homeScore: ov.homeScore ?? match.homeScore,
-        awayScore: ov.awayScore ?? match.awayScore,
-        venue: ov.venue || match.venue,
-        status: (ov.status === 'live' || ov.status === 'scheduled' || ov.status === 'finished'
-          ? ov.status
-          : match.status) as typeof match.status,
-      }
-    })
-  const leadMatch = featuredMatches[0] ?? FIXTURES[0]
-  const leadHome = getClubBySlug(leadMatch.homeSlug)
-  const leadAway = getClubBySlug(leadMatch.awaySlug)
+  const freshnessSummary = formatFreshnessSummaryFr(snapshot?.freshness)
+  const mergedFixtures = getMergedFixtures(snapshot)
+  const featuredMatches = hasPublishedMatches
+    ? [...mergedFixtures]
+        .sort((a, b) => {
+          const scoreA = a.status === 'finished' ? 0 : a.status === 'scheduled' ? 1 : 2
+          const scoreB = b.status === 'finished' ? 0 : b.status === 'scheduled' ? 1 : 2
+          if (b.matchday !== a.matchday) return b.matchday - a.matchday
+          if (scoreA !== scoreB) return scoreA - scoreB
+          return a.id.localeCompare(b.id)
+        })
+        .slice(0, 4)
+    : mergedFixtures
+        .filter((match) => match.featuredOrder !== undefined)
+        .sort((a, b) => a.featuredOrder! - b.featuredOrder!)
+        .slice(0, 4)
+  const leadMatch = featuredMatches[0] ?? mergedFixtures[0] ?? FIXTURES[0]
+  const leadHome = resolveMergedClub(leadMatch.homeSlug, snapshot)
+  const leadAway = resolveMergedClub(leadMatch.awaySlug, snapshot)
 
   const leadNews = NEWS_ITEMS[0]
   const secondaryNews = NEWS_ITEMS.slice(1, 3)
-  const compactStandings =
-    snapshot && snapshot.standings.length > 0
-      ? snapshot.standings.slice(0, 5).map((row) => {
+  const compactStandings = hasPublishedStandings
+    ? [...snapshot!.standings]
+        .sort((a, b) => a.rank - b.rank)
+        .slice(0, 5)
+        .map((row) => {
           const diffVal = row.goalsFor - row.goalsAgainst
           return {
             rank: row.rank,
@@ -55,26 +84,208 @@ export function HomeDashboard() {
             points: row.points,
           }
         })
-      : STANDINGS_BY_MODE.general.slice(0, 5)
-  const discoverClubs = CLUBS.filter((c) => c.slug !== 'demo-abidjan').slice(0, 5)
+    : STANDINGS_BY_MODE.general.slice(0, 5)
+  const discoverClubs = getMergedClubs(snapshot).filter((c) => c.slug !== 'demo-abidjan').slice(0, 5)
 
   const demoPlayers = getDemoPublicPlayers(DEFAULT_SEASON)
-  const featuredPlayers = demoPlayers.slice(0, 4)
-  const topScorers = rankTopScorers(demoPlayers, { season: DEFAULT_SEASON }).entries.slice(0, 3)
-  const topAssists = rankTopAssists(demoPlayers, { season: DEFAULT_SEASON }).entries.slice(0, 3)
+  const publishedPlayerRecords = (snapshot?.players ?? []).map((p) =>
+    adaptPublishedPlayerToPublicRecord(p, snapshot),
+  )
+  const featuredPlayers = hasPublishedPlayers ? publishedPlayerRecords.slice(0, 4) : demoPlayers.slice(0, 4)
+
+  const verifiedScorerRows = (snapshot?.statsEntries ?? [])
+    .filter((st) => st.category === 'scorer' && st.verified === true && Number.isFinite(st.metricValue))
+    .sort((a, b) => b.metricValue - a.metricValue)
+
+  const verifiedScorerEntries: RankedEntry[] = verifiedScorerRows.map((st, idx, arr) => {
+    const club = resolveMergedClub(st.clubSlug ?? '', snapshot)
+    const parts = st.entityName.trim().split(/\s+/)
+    const firstName = parts[0] ?? st.entityName
+    const lastName = parts.slice(1).join(' ') || firstName
+    const isTied = arr.filter((r) => r.metricValue === st.metricValue).length > 1
+    const firstIdx = arr.findIndex((r) => r.metricValue === st.metricValue)
+    const rankNum = firstIdx + 1
+    return {
+      rank: rankNum,
+      isTied,
+      displayRank: isTied ? `${rankNum}e ex æquo` : String(rankNum).padStart(2, '0'),
+      primaryValue: st.metricValue,
+        player: {
+          id: st.entityId || st.id,
+          slug: slugifyLeaderName(st.entityName),
+          name: st.entityName,
+          firstName,
+          lastName,
+          shirtNumber: null,
+          positionCode: 'ATT',
+          positionLabel: 'Buteur vérifié',
+          positionGroup: 'Attaquants',
+          clubSlug: club.slug,
+          clubName: club.name,
+          clubShortName: club.shortName,
+          clubPrimaryColor: club.primaryColor,
+          clubSecondaryColor: club.secondaryColor,
+          nationality: null,
+          age: null,
+          height: null,
+          foot: null,
+          international: null,
+          portraitUrl: null,
+          thumbnailUrl: null,
+          dataOrigin: 'validated_governance',
+          sourceLabel: st.source.toUpperCase(),
+          sourceUrl: null,
+          season: st.season || snapshot?.freshness?.season || DEFAULT_SEASON,
+          seasonStats: {
+            season: st.season || snapshot?.freshness?.season || DEFAULT_SEASON,
+            appearances: null,
+            starts: null,
+            minutes: null,
+            goals: st.metricValue,
+            assists: null,
+            assistsAvailability: 'unavailable',
+            yellowCards: null,
+            redCards: null,
+            saves: null,
+            goalsConceded: null,
+            cleanSheets: null,
+            shotsOnTargetFaced: null,
+          },
+          evaluation: computePlayerEvaluation({
+            positionGroup: 'Attaquants',
+            unavailableReason: 'Évaluation détaillée indisponible sans attributs vérifiés.',
+          }),
+          strengths: [],
+          improvements: [],
+          career: [],
+          awards: [],
+          cards: [],
+          seasonHistory: [],
+        },
+      }
+    })
+
+  const verifiedAssistRows = (snapshot?.statsEntries ?? [])
+    .filter((st) => st.category === 'assist' && st.verified === true && Number.isFinite(st.metricValue))
+    .sort((a, b) => b.metricValue - a.metricValue)
+
+  const verifiedAssistEntries: RankedEntry[] = verifiedAssistRows.map((st, idx, arr) => {
+    const club = resolveMergedClub(st.clubSlug ?? '', snapshot)
+    const parts = st.entityName.trim().split(/\s+/)
+    const firstName = parts[0] ?? st.entityName
+    const lastName = parts.slice(1).join(' ') || firstName
+    const isTied = arr.filter((r) => r.metricValue === st.metricValue).length > 1
+    const firstIdx = arr.findIndex((r) => r.metricValue === st.metricValue)
+    const rankNum = firstIdx + 1
+    return {
+      rank: rankNum,
+      isTied,
+      displayRank: isTied ? `${rankNum}e ex æquo` : String(rankNum).padStart(2, '0'),
+      primaryValue: st.metricValue,
+        player: {
+          id: st.entityId || st.id,
+          slug: slugifyLeaderName(st.entityName),
+          name: st.entityName,
+          firstName,
+          lastName,
+          shirtNumber: null,
+          positionCode: 'MIL',
+          positionLabel: 'Passeur vérifié',
+          positionGroup: 'Milieux',
+          clubSlug: club.slug,
+          clubName: club.name,
+          clubShortName: club.shortName,
+          clubPrimaryColor: club.primaryColor,
+          clubSecondaryColor: club.secondaryColor,
+          nationality: null,
+          age: null,
+          height: null,
+          foot: null,
+          international: null,
+          portraitUrl: null,
+          thumbnailUrl: null,
+          dataOrigin: 'validated_governance',
+          sourceLabel: st.source.toUpperCase(),
+          sourceUrl: null,
+          season: st.season || snapshot?.freshness?.season || DEFAULT_SEASON,
+          seasonStats: {
+            season: st.season || snapshot?.freshness?.season || DEFAULT_SEASON,
+            appearances: null,
+            starts: null,
+            minutes: null,
+            goals: null,
+            assists: st.metricValue,
+            assistsAvailability: 'validated_decisive',
+            yellowCards: null,
+            redCards: null,
+            saves: null,
+            goalsConceded: null,
+            cleanSheets: null,
+            shotsOnTargetFaced: null,
+          },
+          evaluation: computePlayerEvaluation({
+            positionGroup: 'Milieux',
+            unavailableReason: 'Évaluation détaillée indisponible sans attributs vérifiés.',
+          }),
+          strengths: [],
+          improvements: [],
+          career: [],
+          awards: [],
+          cards: [],
+          seasonHistory: [],
+        },
+      }
+    })
+
+  const playerScorers = hasPublishedData
+    ? rankTopScorers(publishedPlayerRecords, { season: DEFAULT_SEASON }).entries
+    : []
+  const coveredScorerKeys = new Set(
+    playerScorers.map((e) => `${e.player.clubSlug}:${e.player.name.toLowerCase().trim()}`),
+  )
+  const combinedPublishedScorers = [
+    ...playerScorers,
+    ...verifiedScorerEntries.filter(
+      (e) => !coveredScorerKeys.has(`${e.player.clubSlug}:${e.player.name.toLowerCase().trim()}`),
+    ),
+  ].sort((a, b) => b.primaryValue - a.primaryValue)
+
+  const topScorers = hasPublishedData
+    ? combinedPublishedScorers.slice(0, 3)
+    : rankTopScorers(demoPlayers, { season: DEFAULT_SEASON }).entries.slice(0, 3)
+
+  const topAssists = hasPublishedData
+    ? verifiedAssistEntries.length > 0
+      ? verifiedAssistEntries.slice(0, 3)
+      : rankTopAssists(publishedPlayerRecords, { season: DEFAULT_SEASON }).entries.slice(0, 3)
+    : rankTopAssists(demoPlayers, { season: DEFAULT_SEASON }).entries.slice(0, 3)
+
   const leadScorer = topScorers[0] ?? null
   const scorerRunners = topScorers.slice(1, 3)
   const leadAssister = topAssists[0] ?? null
   const assisterRunners = topAssists.slice(1, 3)
 
+  const leadChipClass =
+    leadMatch.status === 'live' ? 'live' : leadMatch.status === 'scheduled' ? 'upcoming' : 'finished'
+  const leadStatusText =
+    leadMatch.status === 'live'
+      ? `EN DIRECT - ${leadMatch.minuteOrTime}`
+      : leadMatch.status === 'finished'
+        ? `TERMINÉ · J${leadMatch.matchday}`
+        : leadMatch.status === 'postponed'
+          ? 'REPORTÉ'
+          : leadMatch.status === 'cancelled'
+            ? 'ANNULÉ'
+            : leadMatch.dateLabel
+
   return (
     <div className="page-shell">
       <DataStatusNotice
         status={hasPublishedData ? 'official_verified' : 'demo'}
-        sectionLabel="Accueil · Ligue 1"
+        sectionLabel={`Accueil · Ligue 1 ${snapshot?.freshness?.season ?? '2026-2027'}`}
         detail={
           hasPublishedData
-            ? `Des éléments publiés depuis /administration sont actifs (version cache #${snapshot?.cacheVersion ?? 1}). Les sections non publiées restent sur le jeu de démonstration séparé.`
+            ? `${freshnessSummary ? `${freshnessSummary} · ` : ''}Données officielles validées publiées depuis /administration (cache #${snapshot?.cacheVersion ?? 1}). Les indicateurs sans source vérifiée (passes décisives, possession, xG) sont affichés « Donnée indisponible ».`
             : "Les rencontres, classements et classements individuels de l'accueil utilisent le jeu de démonstration séparé ; les données collectées en STAGING ne sont jamais publiées sans validation éditoriale."
         }
         compact
@@ -150,9 +361,11 @@ export function HomeDashboard() {
             </svg>
 
             <div className="featured-mobile-glass-top">
-              <span className="status-chip live">
-                <span className="dot" style={{ width: 6.5, height: 6.5, borderRadius: 99, background: 'currentColor' }} />
-                <span>EN DIRECT - {leadMatch.minuteOrTime}</span>
+              <span className={`status-chip ${leadChipClass}`}>
+                {leadMatch.status === 'live' && (
+                  <span className="dot" style={{ width: 6.5, height: 6.5, borderRadius: 99, background: 'currentColor' }} />
+                )}
+                <span>{leadStatusText}</span>
               </span>
             </div>
 
@@ -163,10 +376,19 @@ export function HomeDashboard() {
               </Link>
 
               <div className="home-match-center tabular-nums">
-                <b>
-                  {leadMatch.homeScore} – {leadMatch.awayScore}
-                </b>
-                <small>67&apos;</small>
+                {leadMatch.homeScore !== null && leadMatch.awayScore !== null ? (
+                  <>
+                    <b>
+                      {leadMatch.homeScore} – {leadMatch.awayScore}
+                    </b>
+                    <small>{leadMatch.status === 'live' ? leadMatch.minuteOrTime : 'Score final'}</small>
+                  </>
+                ) : (
+                  <>
+                    <b style={{ fontSize: 22, color: '#5C645E' }}>VS</b>
+                    <small>{leadMatch.minuteOrTime}</small>
+                  </>
+                )}
               </div>
 
               <Link to="/clubs/$clubSlug" params={{ clubSlug: leadAway.slug }} className="home-match-side">
@@ -190,8 +412,8 @@ export function HomeDashboard() {
         {/* Desktop 3-Card Row */}
         <div className="home-matches-cards">
           {featuredMatches.map((match, idx) => {
-            const homeClub = getClubBySlug(match.homeSlug)
-            const awayClub = getClubBySlug(match.awaySlug)
+            const homeClub = resolveMergedClub(match.homeSlug, snapshot)
+            const awayClub = resolveMergedClub(match.awaySlug, snapshot)
             const chipClass =
               match.status === 'live'
                 ? 'live'
@@ -268,7 +490,7 @@ export function HomeDashboard() {
             </div>
 
             <div className="editorial-grid">
-              <Link to="/matchs/$matchId" params={{ matchId: 'asec-afad-j12' }} className="editorial-feature-card">
+              <Link to="/matchs/$matchId" params={{ matchId: leadMatch.id }} className="editorial-feature-card">
                 <img src={leadNews.imageUrl} alt={leadNews.title} loading="lazy" />
                 <div className="editorial-feature-body">
                   <span className="hero-badge-green">{leadNews.category}</span>
@@ -385,7 +607,7 @@ export function HomeDashboard() {
             <div className="section-header-row">
               <h2 className="section-title">CLASSEMENT EN BREF</h2>
               <Link to="/competition" className="section-more-link">
-                Journée 12
+                {hasPublishedStandings ? `Saison ${snapshot?.freshness?.season ?? '2026-2027'}` : 'Journée 12'}
               </Link>
             </div>
 
@@ -401,7 +623,7 @@ export function HomeDashboard() {
               </thead>
               <tbody>
                 {compactStandings.map((row) => {
-                  const club = getClubBySlug(row.clubSlug)
+                  const club = resolveMergedClub(row.clubSlug, snapshot)
                   return (
                     <tr key={row.clubSlug} className={row.rank === 1 ? 'is-leader' : undefined}>
                       <td>{row.rank}</td>
@@ -458,7 +680,7 @@ export function HomeDashboard() {
           <div className="onze-section-head">
             <div>
               <span className="section-kicker" style={{ color: '#0EA652' }}>
-                LIGUE 1 IVOIRIENNE · DONNÉES DE DÉMONSTRATION
+                {hasPublishedData ? 'LIGUE 1 IVOIRIENNE · DONNÉES VÉRIFIÉES' : 'LIGUE 1 IVOIRIENNE · DONNÉES DE DÉMONSTRATION'}
               </span>
               <h2 id="home-top-scorers-title" className="onze-editorial-h2">
                 MEILLEURS BUTEURS
@@ -469,6 +691,15 @@ export function HomeDashboard() {
               <ArrowRight size={14} />
             </Link>
           </div>
+
+          {!leadScorer && hasPublishedData && (
+            <div className="onze-empty-stat-state" role="status">
+              <div>
+                <strong>Donnée indisponible</strong>
+                <p>Aucun classement vérifié des buteurs n&apos;est encore publié pour la saison en cours.</p>
+              </div>
+            </div>
+          )}
 
           {leadScorer && (
             <Link
@@ -490,6 +721,8 @@ export function HomeDashboard() {
 
               <div className="onze-leader-visual onze-portrait-reveal">
                 <PlayerPortraitWithRating
+                  playerId={leadScorer.player.id}
+                  playerSlug={leadScorer.player.slug}
                   name={leadScorer.player.name}
                   firstName={leadScorer.player.firstName}
                   lastName={leadScorer.player.lastName}
@@ -507,6 +740,7 @@ export function HomeDashboard() {
                   <span className="onze-player-club-inline">
                     <ClubCrestBadge
                       club={{
+                        slug: leadScorer.player.clubSlug,
                         name: leadScorer.player.clubName,
                         shortName: leadScorer.player.clubShortName,
                         primaryColor: leadScorer.player.clubPrimaryColor,
@@ -534,6 +768,8 @@ export function HomeDashboard() {
                 >
                   <span className="onze-rank-num tabular-nums">{item.displayRank}</span>
                   <PlayerPortraitWithRating
+                    playerId={item.player.id}
+                    playerSlug={item.player.slug}
                     name={item.player.name}
                     firstName={item.player.firstName}
                     lastName={item.player.lastName}
@@ -548,6 +784,7 @@ export function HomeDashboard() {
                     <span className="onze-player-club-inline">
                       <ClubCrestBadge
                         club={{
+                          slug: item.player.clubSlug,
                           name: item.player.clubName,
                           shortName: item.player.clubShortName,
                           primaryColor: item.player.clubPrimaryColor,
@@ -575,7 +812,7 @@ export function HomeDashboard() {
           <div className="onze-section-head">
             <div>
               <span className="section-kicker" style={{ color: '#F27D16' }}>
-                PASSES DÉCISIVES · DONNÉES DE DÉMONSTRATION
+                {hasPublishedData ? 'PASSES DÉCISIVES · SOURCE VÉRIFIÉE REQUISE' : 'PASSES DÉCISIVES · DONNÉES DE DÉMONSTRATION'}
               </span>
               <h2 id="home-top-assists-title" className="onze-editorial-h2">
                 MEILLEURS PASSEURS
@@ -586,6 +823,18 @@ export function HomeDashboard() {
               <ArrowRight size={14} />
             </Link>
           </div>
+
+          {!leadAssister && hasPublishedData && (
+            <div className="onze-empty-stat-state" role="status">
+              <div>
+                <strong>Donnée indisponible</strong>
+                <p>
+                  Aucune source publique vérifiée (y compris Global Sports Archive) ne publie actuellement les passes
+                  décisives de Ligue 1 LONACI 2026-2027.
+                </p>
+              </div>
+            </div>
+          )}
 
           {leadAssister && (
             <Link
@@ -607,6 +856,8 @@ export function HomeDashboard() {
 
               <div className="onze-leader-visual onze-portrait-reveal">
                 <PlayerPortraitWithRating
+                  playerId={leadAssister.player.id}
+                  playerSlug={leadAssister.player.slug}
                   name={leadAssister.player.name}
                   firstName={leadAssister.player.firstName}
                   lastName={leadAssister.player.lastName}
@@ -624,6 +875,7 @@ export function HomeDashboard() {
                   <span className="onze-player-club-inline">
                     <ClubCrestBadge
                       club={{
+                        slug: leadAssister.player.clubSlug,
                         name: leadAssister.player.clubName,
                         shortName: leadAssister.player.clubShortName,
                         primaryColor: leadAssister.player.clubPrimaryColor,
@@ -651,6 +903,8 @@ export function HomeDashboard() {
                 >
                   <span className="onze-rank-num tabular-nums">{item.displayRank}</span>
                   <PlayerPortraitWithRating
+                    playerId={item.player.id}
+                    playerSlug={item.player.slug}
                     name={item.player.name}
                     firstName={item.player.firstName}
                     lastName={item.player.lastName}
@@ -665,6 +919,7 @@ export function HomeDashboard() {
                     <span className="onze-player-club-inline">
                       <ClubCrestBadge
                         club={{
+                          slug: item.player.clubSlug,
                           name: item.player.clubName,
                           shortName: item.player.clubShortName,
                           primaryColor: item.player.clubPrimaryColor,
@@ -690,7 +945,11 @@ export function HomeDashboard() {
 
       <section className="manifesto-banner" aria-label="Manifeste ONZE CI">
         <strong>SUIVRE · COMPRENDRE · VIBRER</strong>
-        <span>L&apos;esprit du football ivoirien — Données de démonstration fictives</span>
+        <span>
+          {hasPublishedData
+            ? `L'esprit du football ivoirien — ${freshnessSummary || 'Données officielles validées'}`
+            : "L'esprit du football ivoirien — Données de démonstration fictives"}
+        </span>
       </section>
     </div>
   )

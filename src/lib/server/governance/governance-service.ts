@@ -28,7 +28,12 @@ import {
   runReadOnlyStagingCheck,
   runStagingPipelineFromServer,
 } from '../python-scraper-bridge.ts'
-import { detectAliasCollision, normalizeAliasKey } from './canonical-aliases.ts'
+import {
+  comparePlayerNames,
+  detectAliasCollision,
+  normalizeAliasKey,
+  playerTokenSignature,
+} from './canonical-aliases.ts'
 import {
   GovernanceError,
   type ApprovedAliasRow,
@@ -192,14 +197,17 @@ function evaluateGovernanceLifecycle(store: GovernanceStore): {
       .map((a) => String(a.dedupeKey)),
   )
 
-  const playerClubsByName = new Map<string, Set<string>>()
-  for (const p of store.players) {
-    if (p.validationStatus === 'rejected') continue
-    const nk = normalizePlayerNameKey(p.fullName)
-    if (!nk) continue
-    const set = playerClubsByName.get(nk) ?? new Set<string>()
+  const playerClubsBySig = new Map<string, Set<string>>()
+  const activePlayers = store.players.filter(
+    (p) => p.validationStatus !== 'rejected' && p.duplicateResolution !== 'quarantined_duplicate',
+  )
+  for (const p of activePlayers) {
+    if (p.duplicateResolution === 'homonym_confirmed' || p.duplicateResolution === 'transfer_recorded') continue
+    const sig = playerTokenSignature(p.fullName)
+    if (!sig) continue
+    const set = playerClubsBySig.get(sig) ?? new Set<string>()
     if (p.clubSlug) set.add(p.clubSlug)
-    playerClubsByName.set(nk, set)
+    playerClubsBySig.set(sig, set)
   }
 
   const reasonBuckets = new Map<
@@ -320,6 +328,69 @@ function evaluateGovernanceLifecycle(store: GovernanceStore): {
     else if (p.validationStatus === 'rejected') rejected += 1
     else pending += 1
 
+    const duplicateCandidates: NonNullable<AdminPlayerGovernanceItem['duplicateCandidates']> = []
+    const crossSourceCorroboration: NonNullable<AdminPlayerGovernanceItem['crossSourceCorroboration']> = []
+    for (const other of store.players) {
+      if (other.id === p.id) continue
+      if (other.duplicateResolution === 'quarantined_duplicate') continue
+      if (other.validationStatus === 'rejected' && (!other.seasonVerified || other.season !== p.season)) continue
+      const cmp = comparePlayerNames(p.fullName, other.fullName)
+      if (cmp.kind === 'none') continue
+      if (other.clubSlug === p.clubSlug && other.source !== p.source && (cmp.kind === 'exact' || cmp.kind === 'token_reordered' || cmp.kind === 'subset_tokens')) {
+        crossSourceCorroboration.push({
+          playerId: other.id,
+          source: other.source,
+          fullName: other.fullName,
+          clubSlug: other.clubSlug,
+          validationStatus: other.validationStatus,
+          goals: other.seasonStats?.goals ?? null,
+          url: other.sourceUrl,
+        })
+      } else if (
+        cmp.kind === 'exact' ||
+        cmp.kind === 'token_reordered' ||
+        (cmp.kind === 'subset_tokens' && other.clubSlug === p.clubSlug)
+      ) {
+        duplicateCandidates.push({
+          playerId: other.id,
+          fullName: other.fullName,
+          clubSlug: other.clubSlug,
+          clubName: other.clubName,
+          source: other.source,
+          confidence: cmp.confidence,
+          matchKind: cmp.kind,
+        })
+      }
+    }
+
+    const missingFields: string[] = []
+    let score = 0
+    if (p.clubOwnershipVerified) score += 20
+    else missingFields.push('Appartenance club')
+    if (pSeasonStatus === 'verified') score += 20
+    else missingFields.push('Saison 2026-2027')
+    if (p.positionCode || (p.positionLabel && p.positionLabel !== '—')) score += 15
+    else missingFields.push('Poste')
+    if (typeof p.shirtNumber === 'number') score += 10
+    else missingFields.push('Numéro')
+    if (p.nationality) score += 10
+    else missingFields.push('Nationalité')
+    if (typeof p.age === 'number' || p.dateOfBirth) score += 10
+    else missingFields.push('Âge / naissance')
+    if (
+      p.seasonStats &&
+      Object.values(p.seasonStats).some((v) => typeof v === 'number' && Number.isFinite(v))
+    ) {
+      score += 15
+    } else {
+      missingFields.push('Statistiques saison')
+    }
+    const completeness: NonNullable<AdminPlayerGovernanceItem['completeness']> = {
+      score,
+      tier: score >= 75 ? 'complete' : score >= 45 ? 'partial' : 'minimal',
+      missingFields,
+    }
+
     const reasons: string[] = []
     if (p.validationStatus === 'rejected' || p.quarantineReason) {
       reasons.push(p.quarantineReason ? `Quarantaine : ${p.quarantineReason}` : 'Enregistrement rejeté')
@@ -345,8 +416,13 @@ function evaluateGovernanceLifecycle(store: GovernanceStore): {
       reasons.push('Validation éditoriale humaine requise')
       bumpReason('NOT_VALIDATED_PENDING', 'Validation éditoriale humaine requise', 'player')
     }
-    const nk = normalizePlayerNameKey(p.fullName)
-    if (nk && (playerClubsByName.get(nk)?.size ?? 0) > 1) {
+    const sig = playerTokenSignature(p.fullName)
+    if (
+      p.duplicateResolution !== 'homonym_confirmed' &&
+      p.duplicateResolution !== 'transfer_recorded' &&
+      sig &&
+      (playerClubsBySig.get(sig)?.size ?? 0) > 1
+    ) {
       reasons.push('Conflit identité multi-clubs')
       bumpReason('PLAYER_CROSS_CLUB_CONFLICT', 'Conflit d’identité joueur multi-clubs', 'player')
     }
@@ -366,6 +442,9 @@ function evaluateGovernanceLifecycle(store: GovernanceStore): {
     return {
       ...p,
       seasonStatus: pSeasonStatus,
+      completeness,
+      ...(duplicateCandidates.length > 0 ? { duplicateCandidates } : {}),
+      ...(crossSourceCorroboration.length > 0 ? { crossSourceCorroboration } : {}),
       publishEligible: isEligible,
       blockingReasons: reasons,
     }
@@ -499,6 +578,7 @@ function buildGovernanceState(
     anomalies: store.anomalies,
     matches: evaluated.matches,
     players: evaluated.players,
+    standings: store.standings ?? [],
     sources: store.sources,
     recentRuns: store.recentRuns ?? [],
     auditLogs: store.auditLogs,
@@ -712,6 +792,54 @@ export type AdminGovernanceActionPayload =
       matchStatus?: string
       justification: string
       derivedFromStandingsOnly?: boolean
+    }
+  | {
+      action: 'arbitrate_standing'
+      standingId: string
+      arbitrationAction: MatchArbitrationAction
+      selectedSource?: string
+      rank?: number
+      played?: number
+      won?: number
+      drawn?: number
+      lost?: number
+      goalsFor?: number
+      goalsAgainst?: number
+      points?: number
+      justification: string
+    }
+  | {
+      action: 'arbitrate_player'
+      playerId: string
+      arbitrationAction: 'accept_source' | 'reject_proposal' | 'keep_pending'
+      fullName?: string
+      shirtNumber?: number | null
+      positionCode?: string | null
+      positionLabel?: string | null
+      nationality?: string | null
+      dateOfBirth?: string | null
+      age?: number | null
+      height?: string | null
+      weight?: string | null
+      clubSlug?: string | null
+      transferNote?: string | null
+      duplicateResolution?: 'homonym_confirmed' | 'transfer_recorded' | 'quarantined_duplicate' | null
+      seasonStats?: {
+        appearances?: number | null
+        starts?: number | null
+        minutes?: number | null
+        goals?: number | null
+        assists?: number | null
+        yellowCards?: number | null
+        redCards?: number | null
+        saves?: number | null
+        goalsConceded?: number | null
+        cleanSheets?: number | null
+        shotsOnTargetFaced?: number | null
+      } | null
+      clubOwnershipVerified?: boolean
+      seasonVerified?: boolean
+      justification: string
     }
   | {
       action: 'run_dry_collection'
@@ -1474,6 +1602,322 @@ export async function executeAdminGovernanceActionWithRepo(
         },
       )
       message = `Arbitrage enregistré (${decisionId}) pour ${updatedMatch.homeName} – ${updatedMatch.awayName}.`
+      extra = { decisionId }
+      break
+    }
+
+    case 'arbitrate_standing': {
+      const standing = (store.standings ?? []).find(
+        (s) => s.id === payload.standingId || s.dedupeKey === payload.standingId || s.clubSlug === payload.standingId,
+      )
+      if (!standing) {
+        throw new GovernanceError(404, 'Ligne de classement introuvable dans STAGING.')
+      }
+      if (!repo.recordEditorialDecision) {
+        throw new GovernanceError(501, 'Arbitrage de classement non pris en charge par ce dépôt.')
+      }
+      const justification = (payload.justification ?? '').trim()
+      if (justification.length < 8) {
+        throw new GovernanceError(400, 'Une justification détaillée (≥ 8 caractères) est obligatoire pour valider un classement.')
+      }
+      const nextRank = payload.rank ?? standing.rank
+      const nextPlayed = payload.played ?? standing.played
+      const nextWon = payload.won ?? standing.won
+      const nextDrawn = payload.drawn ?? standing.drawn
+      const nextLost = payload.lost ?? standing.lost
+      const nextGf = payload.goalsFor ?? standing.goalsFor
+      const nextGa = payload.goalsAgainst ?? standing.goalsAgainst
+      const nextPts = payload.points ?? standing.points
+      const setValidated =
+        payload.arbitrationAction === 'accept_source' || payload.arbitrationAction === 'correct_score'
+      if (
+        setValidated &&
+        (nextPlayed < 0 ||
+          nextWon < 0 ||
+          nextDrawn < 0 ||
+          nextLost < 0 ||
+          nextPts < 0 ||
+          nextWon + nextDrawn + nextLost !== nextPlayed ||
+          nextWon * 3 + nextDrawn !== nextPts)
+      ) {
+        throw new GovernanceError(
+          400,
+          `Validation refusée : incohérence arithmétique pour ${standing.clubName} (J=${nextPlayed}, V+N+D=${nextWon + nextDrawn + nextLost}, Pts=${nextPts}, 3V+N=${nextWon * 3 + nextDrawn}).`,
+        )
+      }
+      const decisionId = `DEC-STD-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
+      const dedupeKey = standing.dedupeKey || `standing:${standing.season}:${standing.clubSlug}`
+      const retainedSource = payload.selectedSource?.trim() || standing.source
+      await repo.recordEditorialDecision(
+        {
+          decisionId,
+          season: standing.season,
+          entityType: 'standing',
+          dedupeKey,
+          targetSources: [retainedSource],
+          actionType: payload.arbitrationAction,
+          expectedRawValues: {
+            rank: standing.rank,
+            played: standing.played,
+            won: standing.won,
+            drawn: standing.drawn,
+            lost: standing.lost,
+            goals_for: standing.goalsFor,
+            goals_against: standing.goalsAgainst,
+            points: standing.points,
+            validation_status: standing.validationStatus,
+          },
+          retainedValues: {
+            source: retainedSource,
+            rank: nextRank,
+            played: nextPlayed,
+            won: nextWon,
+            drawn: nextDrawn,
+            lost: nextLost,
+            goals_for: nextGf,
+            goals_against: nextGa,
+            points: nextPts,
+          },
+          setValidated,
+          justification,
+          evidenceUrls: [],
+          provenanceNotes: {
+            environment: repo.environment,
+            club_slug: standing.clubSlug,
+          },
+          decidedBy: actor.email ?? actor.id,
+          decidedAt: now,
+        },
+        actor,
+        {
+          action: `arbitrate_standing:${payload.arbitrationAction}`,
+          targetType: 'standing',
+          targetId: dedupeKey,
+          beforeState: {
+            rank: standing.rank,
+            played: standing.played,
+            points: standing.points,
+            validationStatus: standing.validationStatus,
+          },
+          afterState: {
+            rank: nextRank,
+            played: nextPlayed,
+            points: nextPts,
+            validationStatus: setValidated
+              ? 'validated'
+              : payload.arbitrationAction === 'reject_proposal'
+                ? 'rejected'
+                : 'pending',
+            decisionId,
+          },
+          justification,
+        },
+      )
+      message = `Arbitrage classement enregistré (${decisionId}) pour ${standing.clubName}.`
+      extra = { decisionId }
+      break
+    }
+
+    case 'arbitrate_player': {
+      const player = store.players.find(
+        (p) => p.id === payload.playerId || p.dedupeKey === payload.playerId,
+      )
+      if (!player) {
+        throw new GovernanceError(404, 'Fiche joueur introuvable dans la file de gouvernance.')
+      }
+      if (!repo.recordEditorialDecision) {
+        throw new GovernanceError(501, 'Arbitrage joueur non pris en charge par ce dépôt.')
+      }
+      const justification = (payload.justification ?? '').trim()
+      if (justification.length < 8) {
+        throw new GovernanceError(400, 'Une justification détaillée (≥ 8 caractères) est obligatoire pour statuer sur une fiche joueur.')
+      }
+      const ownershipOk =
+        typeof payload.clubOwnershipVerified === 'boolean'
+          ? payload.clubOwnershipVerified
+          : player.clubOwnershipVerified
+      const seasonOk =
+        typeof payload.seasonVerified === 'boolean'
+          ? payload.seasonVerified
+          : player.seasonVerified
+      const setValidated = payload.arbitrationAction === 'accept_source'
+      if (setValidated && (!ownershipOk || !seasonOk)) {
+        throw new GovernanceError(
+          400,
+          `Validation refusée pour ${player.fullName} : l’appartenance au club et la saison ${player.season} doivent être vérifiées.`,
+        )
+      }
+
+      const nextClubSlug =
+        typeof payload.clubSlug === 'string' && payload.clubSlug.trim()
+          ? payload.clubSlug.trim()
+          : player.clubSlug
+      const targetClub = store.clubs.find((c) => c.canonicalSlug === nextClubSlug)
+      if (!targetClub) {
+        throw new GovernanceError(404, `Club canonique inconnu : ${nextClubSlug}.`)
+      }
+
+      const existingHistory = Array.isArray(player.clubTransferHistory) ? [...player.clubTransferHistory] : []
+      if (nextClubSlug !== player.clubSlug || (payload.transferNote && payload.transferNote.trim())) {
+        existingHistory.push({
+          fromClubSlug: player.clubSlug,
+          fromClubName: player.clubName,
+          toClubSlug: targetClub.canonicalSlug,
+          toClubName: targetClub.officialName,
+          season: player.season,
+          recordedAt: now,
+          note: (payload.transferNote ?? justification).trim(),
+        })
+      }
+
+      const sanitizeOptionalInt = (val: unknown, fallback: number | null | undefined, min = 0, max = 99999): number | null => {
+        if (val === undefined) return fallback ?? null
+        if (val === null || val === '') return null
+        const n = Number(val)
+        if (!Number.isInteger(n) || n < min || n > max) {
+          throw new GovernanceError(400, `Valeur entière invalide (${String(val)}) ; doit être comprise entre ${min} et ${max}.`)
+        }
+        return n
+      }
+
+      const nextShirtNumber = sanitizeOptionalInt(payload.shirtNumber, player.shirtNumber, 1, 99)
+      const nextAge = sanitizeOptionalInt(payload.age, player.age, 14, 55)
+      const nextPosCode =
+        payload.positionCode !== undefined
+          ? (payload.positionCode?.trim() || null)
+          : (player.positionCode ?? null)
+      const nextPosLabel =
+        payload.positionLabel !== undefined
+          ? (payload.positionLabel?.trim() || player.positionLabel)
+          : player.positionLabel
+      const nextNationality =
+        payload.nationality !== undefined
+          ? (payload.nationality?.trim() || null)
+          : (player.nationality ?? null)
+      const nextDob =
+        payload.dateOfBirth !== undefined
+          ? (payload.dateOfBirth?.trim() || null)
+          : (player.dateOfBirth ?? null)
+      const nextHeight =
+        payload.height !== undefined
+          ? (payload.height?.trim() || null)
+          : (player.height ?? null)
+      const nextWeight =
+        payload.weight !== undefined
+          ? (payload.weight?.trim() || null)
+          : (player.weight ?? null)
+
+      const mergedSeasonStats = (() => {
+        const incoming = payload.seasonStats
+        const prev = player.seasonStats ?? {}
+        if (incoming === null) return null
+        if (incoming === undefined) return player.seasonStats ?? null
+        const nextObj = {
+          appearances: sanitizeOptionalInt(incoming.appearances, prev.appearances, 0, 100),
+          starts: sanitizeOptionalInt(incoming.starts, prev.starts, 0, 100),
+          minutes: sanitizeOptionalInt(incoming.minutes, prev.minutes, 0, 10000),
+          goals: sanitizeOptionalInt(incoming.goals, prev.goals, 0, 100),
+          assists: sanitizeOptionalInt(incoming.assists, prev.assists, 0, 100),
+          yellowCards: sanitizeOptionalInt(incoming.yellowCards, prev.yellowCards, 0, 50),
+          redCards: sanitizeOptionalInt(incoming.redCards, prev.redCards, 0, 20),
+          saves: sanitizeOptionalInt(incoming.saves, prev.saves, 0, 500),
+          goalsConceded: sanitizeOptionalInt(incoming.goalsConceded, prev.goalsConceded, 0, 200),
+          cleanSheets: sanitizeOptionalInt(incoming.cleanSheets, prev.cleanSheets, 0, 100),
+          shotsOnTargetFaced: sanitizeOptionalInt(incoming.shotsOnTargetFaced, prev.shotsOnTargetFaced, 0, 1000),
+        }
+        return Object.values(nextObj).some((v) => v !== null) ? nextObj : null
+      })()
+
+      const nextDupResolution =
+        payload.duplicateResolution !== undefined
+          ? payload.duplicateResolution
+          : payload.arbitrationAction === 'reject_proposal' && (player.duplicateCandidates?.length ?? 0) > 0
+            ? 'quarantined_duplicate'
+            : (player.duplicateResolution ?? null)
+
+      const decisionId = `DEC-PLY-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
+      const dedupeKey = player.dedupeKey || `player:${player.season}:${player.clubSlug}:${player.id}`
+      const priorDecisionId = player.priorDecisions?.[0]?.decisionId ?? null
+
+      await repo.recordEditorialDecision(
+        {
+          decisionId,
+          season: player.season,
+          entityType: 'player',
+          dedupeKey,
+          targetSources: [player.source],
+          actionType: payload.arbitrationAction,
+          expectedRawValues: {
+            full_name: player.fullName,
+            club_slug: player.clubSlug,
+            shirt_number: player.shirtNumber ?? null,
+            position_code: player.positionCode ?? null,
+            position_label: player.positionLabel,
+            nationality: player.nationality ?? null,
+            age: player.age ?? null,
+            club_ownership_verified: player.clubOwnershipVerified,
+            season_verified: player.seasonVerified,
+            validation_status: player.validationStatus,
+          },
+          retainedValues: {
+            full_name: payload.fullName?.trim() || player.fullName,
+            club_slug: targetClub.canonicalSlug,
+            club_name: targetClub.officialName,
+            shirt_number: nextShirtNumber,
+            position_code: nextPosCode,
+            position_label: nextPosLabel,
+            nationality: nextNationality,
+            date_of_birth: nextDob,
+            age: nextAge,
+            height: nextHeight,
+            weight: nextWeight,
+            ...(mergedSeasonStats ? { season_stats: mergedSeasonStats } : {}),
+            ...(existingHistory.length > 0 ? { club_transfer_history: existingHistory } : {}),
+            ...(nextDupResolution ? { duplicate_resolution: nextDupResolution } : {}),
+            club_ownership_verified: ownershipOk,
+            season_verified: seasonOk,
+          },
+          setValidated,
+          justification,
+          evidenceUrls: player.sourceUrl ? [player.sourceUrl] : [],
+          provenanceNotes: {
+            environment: repo.environment,
+            club_slug: targetClub.canonicalSlug,
+            transfer_recorded: nextClubSlug !== player.clubSlug,
+            duplicate_resolution: nextDupResolution,
+          },
+          supersedesDecisionId: priorDecisionId && priorDecisionId.startsWith('DEC-PLY-') ? priorDecisionId : null,
+          decidedBy: actor.email ?? actor.id,
+          decidedAt: now,
+        },
+        actor,
+        {
+          action: `arbitrate_player:${payload.arbitrationAction}`,
+          targetType: 'player',
+          targetId: dedupeKey,
+          beforeState: {
+            validationStatus: player.validationStatus,
+            clubSlug: player.clubSlug,
+            clubOwnershipVerified: player.clubOwnershipVerified,
+            seasonVerified: player.seasonVerified,
+            goals: player.seasonStats?.goals ?? null,
+          },
+          afterState: {
+            validationStatus: setValidated
+              ? 'validated'
+              : payload.arbitrationAction === 'reject_proposal'
+                ? 'rejected'
+                : 'pending',
+            clubSlug: targetClub.canonicalSlug,
+            clubOwnershipVerified: ownershipOk,
+            seasonVerified: seasonOk,
+            goals: mergedSeasonStats?.goals ?? null,
+            decisionId,
+          },
+          justification,
+        },
+      )
+      message = `Décision éditoriale enregistrée (${decisionId}) pour ${payload.fullName?.trim() || player.fullName} (${targetClub.shortName}).`
       extra = { decisionId }
       break
     }

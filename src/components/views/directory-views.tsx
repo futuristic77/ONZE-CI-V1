@@ -5,23 +5,37 @@ import { DataStatusNotice } from '@/components/data-status-notice'
 import { ClubCrestBadge } from '@/components/onze-visuals'
 import { CARD_FAMILY_LABELS, OnzePlayerCard } from '@/components/player-card'
 import { PlayersHubView } from '@/components/views/players-hub-view'
-import { CLUBS, FIXTURES, PLAYERS, getClubBySlug, getPlayerThumbnailUrl, isSupabaseConfigured, type PaletteMode } from '@/lib/onze-data'
+import { PLAYERS, getClubBySlug, getPlayerThumbnailUrl, isSupabaseConfigured, type PaletteMode } from '@/lib/onze-data'
 import { adaptDemoPlayer } from '@/lib/player-analytics'
+import { usePublishedOverlay } from '@/lib/published-context'
+import {
+  adaptPublishedPlayerToPublicRecord,
+  getMergedClubs,
+  getMergedFixtures,
+} from '@/lib/published-merge'
 
 export function ClubsDirectoryView() {
+  const { snapshot } = usePublishedOverlay()
   const [cityFilter, setCityFilter] = useState<'all' | 'abidjan' | 'regions'>('all')
-  const list = CLUBS.filter((c) => {
+  const mergedClubs = getMergedClubs(snapshot)
+  const list = mergedClubs.filter((c) => {
     if (cityFilter === 'abidjan') return c.city.toLowerCase().includes('abidjan')
     if (cityFilter === 'regions') return !c.city.toLowerCase().includes('abidjan')
     return true
   })
 
+  const hasPublishedClubs = Boolean(snapshot && snapshot.clubs.length > 0)
+
   return (
     <div className="page-shell" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <DataStatusNotice
-        status="demo"
+        status={hasPublishedClubs ? 'official_verified' : 'demo'}
         sectionLabel="Annuaire des clubs"
-        detail="Fiches vitrine de démonstration ; les 21 identités canoniques et alias de Ligue 1 sont gouvernés en STAGING."
+        detail={
+          hasPublishedClubs
+            ? `Annuaires et logos publiés depuis /administration actifs (version cache #${snapshot?.cacheVersion ?? 1}).`
+            : 'Fiches vitrine de démonstration ; les 21 identités canoniques et alias de Ligue 1 sont gouvernés en STAGING.'
+        }
         compact
       />
       <section className="standings-hero-surface onze-ribbons-bg">
@@ -69,8 +83,14 @@ export function ClubsDirectoryView() {
                 <MapPin size={12} style={{ color: '#00A651' }} /> {club.city}
               </span>
               <span className="tabular-nums" style={{ display: 'block', fontSize: 11.5, marginTop: 6, fontWeight: 700 }}>
-                {club.rank === 1 ? '1er' : `${club.rank}e`} · {club.points} pts ·{' '}
-                <span style={{ color: '#5C645E', fontWeight: 500 }}>Fondé en {club.founded}</span>
+                {club.rank > 0 ? (club.rank === 1 ? '1er' : `${club.rank}e`) : '—'}
+                {club.hasPublishedStanding || !club.isPublished ? ` · ${club.points} pts` : ''}
+                {club.founded > 0 ? (
+                  <>
+                    {' · '}
+                    <span style={{ color: '#5C645E', fontWeight: 500 }}>Fondé en {club.founded}</span>
+                  </>
+                ) : null}
               </span>
             </div>
             <ArrowUpRight size={17} style={{ color: '#5C645E' }} />
@@ -178,13 +198,47 @@ export function CardsShowcaseView() {
 }
 
 export function SearchResultsView({ query }: { query: string }) {
+  const { snapshot, getPlayerPhoto } = usePublishedOverlay()
   const q = query.trim().toLowerCase()
-  const clubResults = CLUBS.filter((c) => !q || c.name.toLowerCase().includes(q) || c.city.toLowerCase().includes(q))
-  const playerResults = PLAYERS.filter(
-    (p) => !q || p.name.toLowerCase().includes(q) || p.clubName.toLowerCase().includes(q) || p.positionLabel.toLowerCase().includes(q),
+  const clubResults = getMergedClubs(snapshot).filter(
+    (c) => !q || c.name.toLowerCase().includes(q) || c.city.toLowerCase().includes(q),
   )
-  const matchResults = FIXTURES.filter(
-    (m) => !q || m.homeName.toLowerCase().includes(q) || m.awayName.toLowerCase().includes(q) || m.venue.toLowerCase().includes(q),
+  const hasPublishedPlayers = Boolean(snapshot && snapshot.players.length > 0)
+  const publishedPlayers = (snapshot?.players ?? []).map((p) =>
+    adaptPublishedPlayerToPublicRecord(p, snapshot),
+  )
+  const combinedPlayers = hasPublishedPlayers
+    ? publishedPlayers.map((p) => ({
+        id: p.id,
+        slug: p.slug,
+        name: p.name,
+        positionLabel: p.positionLabel,
+        clubName: p.clubName,
+        portraitUrl: p.portraitUrl,
+        rating: p.evaluation.overall ?? '—',
+      }))
+    : PLAYERS.map((p) => ({
+        id: p.id,
+        slug: p.slug,
+        name: p.name,
+        positionLabel: p.positionLabel,
+        clubName: p.clubName,
+        portraitUrl: p.portraitUrl,
+        rating: p.rating,
+      }))
+  const playerResults = combinedPlayers.filter(
+    (p) =>
+      !q ||
+      p.name.toLowerCase().includes(q) ||
+      p.clubName.toLowerCase().includes(q) ||
+      p.positionLabel.toLowerCase().includes(q),
+  )
+  const matchResults = getMergedFixtures(snapshot).filter(
+    (m) =>
+      !q ||
+      m.homeName.toLowerCase().includes(q) ||
+      m.awayName.toLowerCase().includes(q) ||
+      m.venue.toLowerCase().includes(q),
   )
 
   return (
@@ -214,7 +268,8 @@ export function SearchResultsView({ query }: { query: string }) {
             </Link>
           ))}
           {playerResults.map((p) => {
-            const thumbnailUrl = getPlayerThumbnailUrl(p.portraitUrl)
+            const pubPhoto = getPlayerPhoto(p.id) ?? getPlayerPhoto(p.slug)
+            const thumbnailUrl = pubPhoto?.url ?? getPlayerThumbnailUrl(p.portraitUrl)
             return (
             <Link key={p.id} to="/joueurs/$playerSlug" params={{ playerSlug: p.slug }} className="editorial-mini-card" style={{ gridTemplateColumns: '44px minmax(0, 1fr) auto' }}>
               <div className="squad-mini-avatar" style={{ margin: 0, width: 38, height: 38 }}>

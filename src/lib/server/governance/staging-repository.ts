@@ -3,6 +3,7 @@ import type {
   AdminMatchItem,
   AdminPlayerGovernanceItem,
   AdminSourceHealthItem,
+  AdminStandingItem,
   AnomalyProposalItem,
   CadencePolicySummary,
   CanonicalClubItem,
@@ -29,6 +30,7 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
 const MATCH_AUTHORITY_WEIGHTS: Record<string, number> = {
   '10namic': 0.9,
+  gsa: 0.84,
   afad: 0.8,
   asec: 0.8,
   fifciv: 0.7,
@@ -140,6 +142,11 @@ const STAGING_SOURCE_CATALOG: Record<
     baseUrl: 'https://10namic.ci/competitions/ligue-1',
     mode: 'scraper',
   },
+  gsa: {
+    label: 'Global Sports Archive · LONACI Ligue 1',
+    baseUrl: 'https://globalsportsarchive.com/en/soccer/competition/lonaci-ligue-1-2026-2027/81742',
+    mode: 'scraper',
+  },
   afad: {
     label: 'AFAD Plateau · Portail & Clubs',
     baseUrl: 'https://afad.ci/',
@@ -160,6 +167,79 @@ const STAGING_SOURCE_CATALOG: Record<
     baseUrl: 'https://v3.football.api-sports.io',
     mode: 'api_control',
   },
+}
+
+function parseOptionalInt(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const num = Number(value)
+  return Number.isFinite(num) ? Math.trunc(num) : null
+}
+
+function computeAgeFromIsoDate(dob: string | null): number | null {
+  if (!dob) return null
+  const match = dob.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  if (!Number.isInteger(year) || year < 1965 || year > 2012) return null
+  const now = new Date()
+  let age = now.getUTCFullYear() - year
+  const mDiff = now.getUTCMonth() + 1 - month
+  if (mDiff < 0 || (mDiff === 0 && now.getUTCDate() < day)) age -= 1
+  return age >= 14 && age <= 55 ? age : null
+}
+
+function extractPlayerSeasonStats(
+  rawStats: unknown,
+  overrideStats?: unknown,
+): AdminPlayerGovernanceItem['seasonStats'] {
+  const baseObj =
+    rawStats && typeof rawStats === 'object' && !Array.isArray(rawStats)
+      ? (rawStats as Record<string, unknown>)
+      : {}
+  const ovObj =
+    overrideStats && typeof overrideStats === 'object' && !Array.isArray(overrideStats)
+      ? (overrideStats as Record<string, unknown>)
+      : {}
+  const pickStat = (...vals: unknown[]) => {
+    for (const v of vals) {
+      const parsed = parseOptionalInt(v)
+      if (parsed !== null) return parsed
+    }
+    return null
+  }
+  const parsed = {
+    appearances: pickStat(ovObj.appearances, baseObj.appearances),
+    starts: pickStat(ovObj.starts, baseObj.starts),
+    minutes: pickStat(ovObj.minutes, baseObj.minutes),
+    goals: pickStat(ovObj.goals, baseObj.goals),
+    assists: pickStat(ovObj.assists, baseObj.assists),
+    yellowCards: pickStat(ovObj.yellowCards, ovObj.yellow_cards, baseObj.yellow_cards, baseObj.yellowCards),
+    redCards: pickStat(ovObj.redCards, ovObj.red_cards, baseObj.red_cards, baseObj.redCards),
+    saves: pickStat(ovObj.saves, baseObj.saves),
+    goalsConceded: pickStat(ovObj.goalsConceded, ovObj.goals_conceded, baseObj.goals_conceded, baseObj.goalsConceded),
+    cleanSheets: pickStat(ovObj.cleanSheets, ovObj.clean_sheets, baseObj.clean_sheets, baseObj.cleanSheets),
+    shotsOnTargetFaced: pickStat(
+      ovObj.shotsOnTargetFaced,
+      ovObj.shots_on_target_faced,
+      baseObj.shots_on_target_faced,
+      baseObj.shotsOnTargetFaced,
+    ),
+  }
+  const hasAny = Object.values(parsed).some((v) => v !== null)
+  return hasAny ? parsed : null
+}
+
+function isStandingRowMathConsistent(row: {
+  played: number
+  won: number
+  drawn: number
+  lost: number
+  points: number
+}): boolean {
+  if (row.played < 0 || row.won < 0 || row.drawn < 0 || row.lost < 0 || row.points < 0) return false
+  return row.won + row.drawn + row.lost === row.played && row.won * 3 + row.drawn === row.points
 }
 
 function isUuid(value: string): boolean {
@@ -494,7 +574,7 @@ export class StagingSupabaseGovernanceRepository implements GovernanceRepository
         'admin_anomaly_proposals',
       ),
       this.requestJson<Array<Record<string, unknown>>>(
-        `admin_editorial_decisions?select=decision_id,season,entity_type,dedupe_key,action_type,retained_values,set_validated,justification,evidence_urls,provenance_notes,decided_by,decided_at,is_active&season=eq.${encodeURIComponent(this.season)}&order=decided_at.desc`,
+        `admin_editorial_decisions?select=decision_id,season,entity_type,dedupe_key,target_sources,action_type,retained_values,set_validated,justification,evidence_urls,provenance_notes,decided_by,decided_at,is_active&season=eq.${encodeURIComponent(this.season)}&order=decided_at.desc`,
         {},
         'admin_editorial_decisions',
       ),
@@ -509,12 +589,12 @@ export class StagingSupabaseGovernanceRepository implements GovernanceRepository
         'ingest_staging_matches',
       ),
       this.requestJson<Array<Record<string, unknown>>>(
-        `ingest_staging_players?select=id,source,url,season,validation_status,dedupe_key,club_slug,club_name,club_ownership_verified,ownership_note,full_name,position_label,season_verified,detected_season,quarantine_reason&season=eq.${encodeURIComponent(this.season)}&is_current=eq.true`,
+        `ingest_staging_players?select=id,source,url,collected_at,season,validation_status,dedupe_key,club_slug,club_name,club_ownership_verified,ownership_note,full_name,shirt_number,position_code,position_label,nationality,date_of_birth,portrait_url,profile_url,stats_json,season_verified,detected_season,quarantine_reason&season=eq.${encodeURIComponent(this.season)}&is_current=eq.true`,
         {},
         'ingest_staging_players',
       ),
       this.requestJson<Array<Record<string, unknown>>>(
-        `ingest_staging_standings?select=id,source,season,validation_status,season_verified,detected_season,quarantine_reason&season=eq.${encodeURIComponent(this.season)}&is_current=eq.true`,
+        `ingest_staging_standings?select=id,source,url,collected_at,season,dedupe_key,club_slug,club_name,rank,played,won,drawn,lost,goals_for,goals_against,goal_diff,points,validation_status,season_verified,detected_season,quarantine_reason&season=eq.${encodeURIComponent(this.season)}&is_current=eq.true`,
         {},
         'ingest_staging_standings',
       ),
@@ -726,13 +806,46 @@ export class StagingSupabaseGovernanceRepository implements GovernanceRepository
       (a, b) => a.matchday - b.matchday || a.homeName.localeCompare(b.homeName, 'fr'),
     )
 
+    const clubsBySlug = new Map(clubs.map((c) => [c.canonicalSlug, c]))
+
     const players: AdminPlayerGovernanceItem[] = (playerRows ?? []).map((p) => {
-      const verified = Boolean(p.club_ownership_verified)
-      const valStatus = mapMatchValidationState(p.validation_status)
+      const dedupeKey = String(p.dedupe_key ?? '')
+      const rowSource = String(p.source ?? '')
+      const playerDecs = (decisionsByKey.get(dedupeKey) ?? []).filter((d) => {
+        if (d.entity_type !== 'player') return false
+        const targets = Array.isArray(d.target_sources) ? d.target_sources.map(String) : []
+        return targets.length === 0 || targets.includes(rowSource)
+      })
+      const activePlayerDec = playerDecs.find((d) => d.is_active !== false)
+      const activePlayerRetained =
+        activePlayerDec?.retained_values && typeof activePlayerDec.retained_values === 'object'
+          ? (activePlayerDec.retained_values as Record<string, unknown>)
+          : null
+
+      const verified =
+        activePlayerRetained && typeof activePlayerRetained.club_ownership_verified === 'boolean'
+          ? activePlayerRetained.club_ownership_verified
+          : Boolean(p.club_ownership_verified)
+      const valStatus: MatchValidationState = activePlayerDec
+        ? Boolean(activePlayerDec.set_validated)
+          ? 'validated'
+          : activePlayerDec.action_type === 'reject_proposal'
+            ? 'rejected'
+            : 'pending'
+        : mapMatchValidationState(p.validation_status)
       const seasonVerified =
-        typeof p.season_verified === 'boolean' ? p.season_verified : verified && valStatus !== 'rejected'
+        activePlayerRetained && typeof activePlayerRetained.season_verified === 'boolean'
+          ? activePlayerRetained.season_verified
+          : typeof p.season_verified === 'boolean'
+            ? p.season_verified
+            : verified && valStatus !== 'rejected'
       const detectedSeason = p.detected_season ? String(p.detected_season) : null
-      const rawQuarantine = p.quarantine_reason ? String(p.quarantine_reason) : null
+      const rawQuarantine =
+        valStatus === 'validated' && verified && seasonVerified
+          ? null
+          : p.quarantine_reason
+            ? String(p.quarantine_reason)
+            : null
       const fallbackReason = !verified
         ? p.ownership_note
           ? String(p.ownership_note)
@@ -752,24 +865,246 @@ export class StagingSupabaseGovernanceRepository implements GovernanceRepository
             },
             String(p.season ?? this.season),
           )
+      const rawStatsObj =
+        p.stats_json && typeof p.stats_json === 'object' && !Array.isArray(p.stats_json)
+          ? (p.stats_json as Record<string, unknown>)
+          : {}
+      const parsedStats = extractPlayerSeasonStats(rawStatsObj, activePlayerRetained?.season_stats)
+      const resolvedClubSlug =
+        activePlayerRetained && typeof activePlayerRetained.club_slug === 'string' && activePlayerRetained.club_slug
+          ? activePlayerRetained.club_slug
+          : String(p.club_slug ?? '')
+      const resolvedClubName =
+        clubsBySlug.get(resolvedClubSlug)?.officialName ??
+        (activePlayerRetained && typeof activePlayerRetained.club_name === 'string' && activePlayerRetained.club_name
+          ? activePlayerRetained.club_name
+          : String(p.club_name ?? ''))
+      const resolvedDob =
+        activePlayerRetained && typeof activePlayerRetained.date_of_birth === 'string' && activePlayerRetained.date_of_birth
+          ? activePlayerRetained.date_of_birth
+          : p.date_of_birth
+            ? String(p.date_of_birth)
+            : null
+      const retainedAge = parseOptionalInt(activePlayerRetained?.age)
+      const rawStatsAge = parseOptionalInt(rawStatsObj.age)
+      const resolvedAge =
+        retainedAge ??
+        computeAgeFromIsoDate(resolvedDob) ??
+        (rawStatsAge !== null && rawStatsAge >= 14 && rawStatsAge <= 55 ? rawStatsAge : null)
+      const resolvedHeight =
+        activePlayerRetained && typeof activePlayerRetained.height === 'string' && activePlayerRetained.height
+          ? activePlayerRetained.height
+          : typeof rawStatsObj.height_label === 'string' && rawStatsObj.height_label
+            ? rawStatsObj.height_label
+            : typeof rawStatsObj.height === 'string' && rawStatsObj.height
+              ? rawStatsObj.height
+              : null
+      const resolvedWeight =
+        activePlayerRetained && typeof activePlayerRetained.weight === 'string' && activePlayerRetained.weight
+          ? activePlayerRetained.weight
+          : typeof rawStatsObj.weight_label === 'string' && rawStatsObj.weight_label
+            ? rawStatsObj.weight_label
+            : typeof rawStatsObj.weight === 'string' && rawStatsObj.weight
+              ? rawStatsObj.weight
+              : null
+      const resolvedNationality =
+        activePlayerRetained && typeof activePlayerRetained.nationality === 'string' && activePlayerRetained.nationality
+          ? activePlayerRetained.nationality
+          : p.nationality
+            ? String(p.nationality)
+            : null
+      const transferHistory =
+        activePlayerRetained && Array.isArray(activePlayerRetained.club_transfer_history)
+          ? (activePlayerRetained.club_transfer_history as NonNullable<AdminPlayerGovernanceItem['clubTransferHistory']>)
+          : undefined
+      const dupResolution =
+        activePlayerRetained && typeof activePlayerRetained.duplicate_resolution === 'string'
+          ? (activePlayerRetained.duplicate_resolution as AdminPlayerGovernanceItem['duplicateResolution'])
+          : null
+
       return {
         id: String(p.id),
         season: String(p.season ?? this.season),
-        dedupeKey: String(p.dedupe_key ?? ''),
-        fullName: String(p.full_name ?? ''),
-        clubSlug: String(p.club_slug ?? ''),
-        clubName: String(p.club_name ?? ''),
-        positionLabel: String(p.position_label ?? '—'),
+        dedupeKey,
+        fullName:
+          activePlayerRetained && typeof activePlayerRetained.full_name === 'string'
+            ? activePlayerRetained.full_name
+            : String(p.full_name ?? ''),
+        shirtNumber: parseOptionalInt(activePlayerRetained?.shirt_number ?? p.shirt_number),
+        clubSlug: resolvedClubSlug,
+        clubName: resolvedClubName,
+        positionCode:
+          activePlayerRetained && typeof activePlayerRetained.position_code === 'string' && activePlayerRetained.position_code
+            ? activePlayerRetained.position_code
+            : p.position_code
+              ? String(p.position_code)
+              : null,
+        positionLabel:
+          activePlayerRetained && typeof activePlayerRetained.position_label === 'string' && activePlayerRetained.position_label
+            ? activePlayerRetained.position_label
+            : String(p.position_label ?? '—'),
+        nationality: resolvedNationality,
+        dateOfBirth: resolvedDob,
+        age: resolvedAge,
+        height: resolvedHeight,
+        weight: resolvedWeight,
+        portraitUrl: p.portrait_url ? String(p.portrait_url) : null,
+        profileUrl: p.profile_url ? String(p.profile_url) : null,
         source: String(p.source ?? ''),
         sourceUrl: String(p.url ?? ''),
+        statsSource:
+          activePlayerRetained?.season_stats
+            ? `${String(p.source ?? '')} + arbitrage`
+            : typeof rawStatsObj.stats_source === 'string'
+              ? rawStatsObj.stats_source
+              : parsedStats
+                ? String(p.source ?? '')
+                : null,
         clubOwnershipVerified: verified,
         seasonVerified,
         detectedSeason,
         seasonStatus: playerSeasonStatus,
         validationStatus: valStatus,
-        quarantineReason: rawQuarantine ?? fallbackReason,
+        quarantineReason: valStatus === 'validated' && verified && seasonVerified ? null : (rawQuarantine ?? fallbackReason),
+        ...(dupResolution ? { duplicateResolution: dupResolution } : {}),
+        ...(transferHistory && transferHistory.length > 0 ? { clubTransferHistory: transferHistory } : {}),
+        ...(playerDecs.length > 0
+          ? {
+              priorDecisions: playerDecs.map((d) => ({
+                decisionId: String(d.decision_id ?? ''),
+                actionType: String(d.action_type ?? 'keep_pending'),
+                decidedBy: String(d.decided_by ?? ''),
+                decidedAt: String(d.decided_at ?? ''),
+                justification: String(d.justification ?? ''),
+                summary:
+                  d.set_validated === true
+                    ? 'Validé éditorialement'
+                    : d.action_type === 'reject_proposal'
+                      ? 'Exclu / Quarantaine'
+                      : 'Maintenu en vérification',
+              })),
+            }
+          : {}),
+        ...(parsedStats ? { seasonStats: parsedStats } : {}),
       }
     })
+
+    const groupedStandings = new Map<string, Array<Record<string, unknown>>>()
+    for (const st of standingRows ?? []) {
+      const slug = st.club_slug ? String(st.club_slug).trim() : ''
+      const key = st.dedupe_key
+        ? String(st.dedupe_key).trim()
+        : slug
+          ? `standing:${String(st.season ?? this.season)}:${slug}`
+          : ''
+      if (!key || !slug) continue
+      const list = groupedStandings.get(key) ?? []
+      list.push(st)
+      groupedStandings.set(key, list)
+    }
+
+    const standings: AdminStandingItem[] = []
+    for (const [dedupeKey, rows] of groupedStandings.entries()) {
+      const discs = openDiscByKey.get(dedupeKey) ?? []
+      const stDecs = (decisionsByKey.get(dedupeKey) ?? []).filter((d) => d.entity_type === 'standing')
+      const activeStDec = stDecs.find((d) => d.is_active !== false)
+      const activeRetained =
+        activeStDec?.retained_values && typeof activeStDec.retained_values === 'object'
+          ? (activeStDec.retained_values as Record<string, unknown>)
+          : null
+      const preferredSource =
+        typeof activeRetained?.source === 'string' && activeRetained.source ? activeRetained.source : null
+
+      const sortedRows = [...rows].sort((a, b) => {
+        if (preferredSource) {
+          if (String(a.source) === preferredSource && String(b.source) !== preferredSource) return -1
+          if (String(b.source) === preferredSource && String(a.source) !== preferredSource) return 1
+        }
+        const aMath = isStandingRowMathConsistent({
+          played: Number(a.played ?? 0),
+          won: Number(a.won ?? 0),
+          drawn: Number(a.drawn ?? 0),
+          lost: Number(a.lost ?? 0),
+          points: Number(a.points ?? 0),
+        })
+        const bMath = isStandingRowMathConsistent({
+          played: Number(b.played ?? 0),
+          won: Number(b.won ?? 0),
+          drawn: Number(b.drawn ?? 0),
+          lost: Number(b.lost ?? 0),
+          points: Number(b.points ?? 0),
+        })
+        if (aMath !== bMath) return aMath ? -1 : 1
+        const aWeight = MATCH_AUTHORITY_WEIGHTS[String(a.source ?? '')] ?? 0.5
+        const bWeight = MATCH_AUTHORITY_WEIGHTS[String(b.source ?? '')] ?? 0.5
+        return bWeight - aWeight
+      })
+
+      const primary = sortedRows[0]
+      if (!primary) continue
+      const clubSlug = String(primary.club_slug ?? '')
+      const canonical = clubsBySlug.get(clubSlug)
+      const rank = parseOptionalInt(activeRetained?.rank) ?? Number(primary.rank ?? 1)
+      const played = parseOptionalInt(activeRetained?.played) ?? Number(primary.played ?? 0)
+      const won = parseOptionalInt(activeRetained?.won) ?? Number(primary.won ?? 0)
+      const drawn = parseOptionalInt(activeRetained?.drawn) ?? Number(primary.drawn ?? 0)
+      const lost = parseOptionalInt(activeRetained?.lost) ?? Number(primary.lost ?? 0)
+      const goalsFor = parseOptionalInt(activeRetained?.goals_for) ?? Number(primary.goals_for ?? 0)
+      const goalsAgainst = parseOptionalInt(activeRetained?.goals_against) ?? Number(primary.goals_against ?? 0)
+      const points = parseOptionalInt(activeRetained?.points) ?? Number(primary.points ?? 0)
+      const validationStatus: MatchValidationState = activeStDec
+        ? Boolean(activeStDec.set_validated)
+          ? 'validated'
+          : activeStDec.action_type === 'reject_proposal'
+            ? 'rejected'
+            : 'pending'
+        : mapMatchValidationState(primary.validation_status)
+      const seasonVerified =
+        typeof primary.season_verified === 'boolean'
+          ? primary.season_verified
+          : validationStatus === 'validated'
+      const hasDiscrepancy =
+        validationStatus === 'validated' || validationStatus === 'rejected' ? false : discs.length > 0
+
+      standings.push({
+        id: `st-${String(primary.season ?? this.season)}-${clubSlug}`,
+        dedupeKey,
+        season: String(primary.season ?? this.season),
+        clubSlug,
+        clubName: canonical?.officialName ?? String(primary.club_name ?? clubSlug),
+        rank,
+        played,
+        won,
+        drawn,
+        lost,
+        goalsFor,
+        goalsAgainst,
+        goalDiff: goalsFor - goalsAgainst,
+        points,
+        source: preferredSource ?? String(primary.source ?? '10namic'),
+        validationStatus,
+        publicationStatus:
+          validationStatus === 'validated'
+            ? 'validated'
+            : validationStatus === 'rejected'
+              ? 'rejected'
+              : 'pending',
+        seasonVerified,
+        hasDiscrepancy,
+        discrepancySummary:
+          hasDiscrepancy && discs.length > 0
+            ? discs
+                .map(
+                  (d) =>
+                    `${String(d.field_name)}: ${String(d.primary_source)}=${String(d.primary_value ?? '—')} vs ${String(d.secondary_source)}=${String(d.secondary_value ?? '—')}`,
+                )
+                .join(' · ')
+            : null,
+        updatedAt: String(activeStDec?.decided_at ?? primary.collected_at ?? new Date().toISOString()),
+      })
+    }
+
+    standings.sort((a, b) => a.rank - b.rank || b.points - a.points || a.clubName.localeCompare(b.clubName, 'fr'))
 
     const recentRuns: IngestRunSummaryItem[] = (runRows ?? []).map((r) => {
       const meta = r.metadata && typeof r.metadata === 'object' ? (r.metadata as Record<string, unknown>) : null
@@ -908,7 +1243,7 @@ export class StagingSupabaseGovernanceRepository implements GovernanceRepository
       }
     }
 
-    const sources: AdminSourceHealthItem[] = ['10namic', 'afad', 'asec', 'fifciv', 'api_football'].map((src) => {
+    const sources: AdminSourceHealthItem[] = ['10namic', 'gsa', 'afad', 'asec', 'fifciv', 'api_football'].map((src) => {
       const meta = STAGING_SOURCE_CATALOG[src] ?? {
         label: src.toUpperCase(),
         baseUrl: '',
@@ -1090,7 +1425,17 @@ export class StagingSupabaseGovernanceRepository implements GovernanceRepository
       conflictingSeason: 0,
     }
     for (const st of standingRows ?? []) {
-      const vst = mapMatchValidationState(st.validation_status)
+      const stKey = st.dedupe_key ? String(st.dedupe_key).trim() : ''
+      const activeStDec = stKey
+        ? (decisionsByKey.get(stKey) ?? []).find((d) => d.entity_type === 'standing' && d.is_active !== false)
+        : undefined
+      const vst: MatchValidationState = activeStDec
+        ? Boolean(activeStDec.set_validated)
+          ? 'validated'
+          : activeStDec.action_type === 'reject_proposal'
+            ? 'rejected'
+            : 'pending'
+        : mapMatchValidationState(st.validation_status)
       if (vst === 'validated') standingLifecycle.validated += 1
       else if (vst === 'divergent') standingLifecycle.divergent += 1
       else if (vst === 'rejected') standingLifecycle.rejected += 1
@@ -1114,6 +1459,7 @@ export class StagingSupabaseGovernanceRepository implements GovernanceRepository
       anomalies,
       matches,
       players,
+      standings,
       sources,
       recentRuns,
       auditLogs,
@@ -1521,8 +1867,7 @@ export class StagingSupabaseGovernanceRepository implements GovernanceRepository
     await this.appendAuditRow(actor, audit)
   }
 
-  async recordMatchArbitration(
-    _match: AdminMatchItem,
+  async recordEditorialDecision(
     decision: EditorialDecisionWrite,
     actor: AdminActor,
     audit: AuditWriteEntry,
@@ -1576,6 +1921,22 @@ export class StagingSupabaseGovernanceRepository implements GovernanceRepository
           'admin_editorial_decisions:supersede',
         )
       }
+      if (decision.setValidated && decision.entityType === 'standing') {
+        await this.requestJson<unknown>(
+          `ingest_discrepancies?season=eq.${encodeURIComponent(decision.season)}&dedupe_key=eq.${encodeURIComponent(decision.dedupeKey)}&resolution_status=eq.open`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+            body: JSON.stringify({
+              resolution_status: 'resolved',
+              resolved_by: decision.decidedBy,
+              resolved_at: decision.decidedAt,
+              resolution_notes: decision.justification,
+            }),
+          },
+          'ingest_discrepancies:resolve_standing',
+        ).catch(() => undefined)
+      }
       return
     }
 
@@ -1616,7 +1977,32 @@ export class StagingSupabaseGovernanceRepository implements GovernanceRepository
         'admin_editorial_decisions:supersede',
       )
     }
+    if (decision.setValidated && decision.entityType === 'standing') {
+      await this.requestJson<unknown>(
+        `ingest_discrepancies?season=eq.${encodeURIComponent(decision.season)}&dedupe_key=eq.${encodeURIComponent(decision.dedupeKey)}&resolution_status=eq.open`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          body: JSON.stringify({
+            resolution_status: 'resolved',
+            resolved_by: decision.decidedBy,
+            resolved_at: decision.decidedAt,
+            resolution_notes: decision.justification,
+          }),
+        },
+        'ingest_discrepancies:resolve_standing',
+      ).catch(() => undefined)
+    }
     await this.appendAuditRow(actor, audit)
+  }
+
+  async recordMatchArbitration(
+    _match: AdminMatchItem,
+    decision: EditorialDecisionWrite,
+    actor: AdminActor,
+    audit: AuditWriteEntry,
+  ): Promise<void> {
+    await this.recordEditorialDecision(decision, actor, audit)
   }
 
   async recordDryRunSummary(_summary: Record<string, unknown>, actor: AdminActor, audit: AuditWriteEntry): Promise<void> {

@@ -66,6 +66,7 @@ export const BASELINE_CLUB_ALIASES: Record<string, string> = {
   'stars olympic football club dabobo': 'sol-fc',
   'stars olympic football club d abobo': 'sol-fc',
   isca: 'isca',
+  'inova sca': 'isca',
   bouake: 'bouake-fc',
   'bouake fc': 'bouake-fc',
   'bouake football club': 'bouake-fc',
@@ -77,6 +78,8 @@ export const BASELINE_CLUB_ALIASES: Record<string, string> = {
   'es agbolllive': 'es-agboville',
   'es bafing': 'es-baffing',
   'ofc adiake': 'ofc-adiake',
+  'olympique fc dadiake': 'ofc-adiake',
+  'olympique fc d adiake': 'ofc-adiake',
   yamoussoukro: 'yamoussoukro-fc',
   'yamoussoukro fc': 'yamoussoukro-fc',
   yakro: 'yamoussoukro-fc',
@@ -84,6 +87,8 @@ export const BASELINE_CLUB_ALIASES: Record<string, string> = {
   korhogo: 'co-korhogo',
   'korhogo fc': 'co-korhogo',
   'co korhogo': 'co-korhogo',
+  'co de korhogo': 'co-korhogo',
+  'co de korhogo cw': 'co-korhogo',
   lys: 'lys-sassandra',
   'lys sassandra': 'lys-sassandra',
   rca: 'rca',
@@ -116,6 +121,49 @@ export function normalizeAliasKey(raw: string): string {
  */
 export function slugifyClubName(raw: string): string {
   return normalizeAliasKey(raw).replace(/ /g, '-')
+}
+
+export function normalizePlayerNameTokens(raw: string): string[] {
+  const norm = normalizeAliasKey(raw)
+  if (!norm) return []
+  const parts = norm.split(' ').filter(Boolean)
+  const longTokens = Array.from(new Set(parts.filter((p) => p.length >= 2))).sort()
+  return longTokens.length > 0 ? longTokens : Array.from(new Set(parts)).sort()
+}
+
+export function playerTokenSignature(raw: string): string {
+  return normalizePlayerNameTokens(raw).join(' ')
+}
+
+export function comparePlayerNames(
+  nameA: string,
+  nameB: string,
+): { kind: 'exact' | 'token_reordered' | 'subset_tokens' | 'partial' | 'none'; confidence: number } {
+  const normA = normalizeAliasKey(nameA)
+  const normB = normalizeAliasKey(nameB)
+  if (!normA || !normB) return { kind: 'none', confidence: 0 }
+  if (normA === normB) return { kind: 'exact', confidence: 1 }
+
+  const setA = new Set(normalizePlayerNameTokens(nameA))
+  const setB = new Set(normalizePlayerNameTokens(nameB))
+  if (setA.size === 0 || setB.size === 0) return { kind: 'none', confidence: 0 }
+
+  let shared = 0
+  for (const t of setA) {
+    if (setB.has(t)) shared += 1
+  }
+  if (shared === setA.size && shared === setB.size) {
+    return { kind: 'token_reordered', confidence: 0.96 }
+  }
+  const union = new Set([...setA, ...setB]).size
+  const jaccard = union > 0 ? shared / union : 0
+  if (shared >= 2 && (shared === setA.size || shared === setB.size)) {
+    return { kind: 'subset_tokens', confidence: Number(Math.max(0.84, jaccard).toFixed(3)) }
+  }
+  if (shared >= 2 && jaccard >= 0.5) {
+    return { kind: 'partial', confidence: Number(jaccard.toFixed(3)) }
+  }
+  return { kind: 'none', confidence: 0 }
 }
 
 export interface AliasCollisionCheck {

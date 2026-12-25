@@ -885,6 +885,84 @@ export class SandboxGovernanceRepository implements GovernanceRepository {
     this.write(store)
   }
 
+  async recordEditorialDecision(
+    decision: EditorialDecisionWrite,
+    actor: AdminActor,
+    audit: AuditWriteEntry,
+  ): Promise<void> {
+    const store = this.read()
+    const retained = decision.retainedValues ?? {}
+    if (decision.entityType === 'player') {
+      const idx = store.players.findIndex((p) => p.dedupeKey === decision.dedupeKey || p.id === decision.dedupeKey)
+      if (idx !== -1) {
+        const cur = store.players[idx]
+        store.players[idx] = {
+          ...cur,
+          fullName: typeof retained.full_name === 'string' && retained.full_name ? retained.full_name : cur.fullName,
+          clubSlug: typeof retained.club_slug === 'string' && retained.club_slug ? retained.club_slug : cur.clubSlug,
+          clubName: typeof retained.club_name === 'string' && retained.club_name ? retained.club_name : cur.clubName,
+          shirtNumber: retained.shirt_number !== undefined ? (retained.shirt_number as number | null) : cur.shirtNumber,
+          positionCode: retained.position_code !== undefined ? (retained.position_code as string | null) : cur.positionCode,
+          positionLabel: typeof retained.position_label === 'string' ? retained.position_label : cur.positionLabel,
+          nationality: retained.nationality !== undefined ? (retained.nationality as string | null) : cur.nationality,
+          dateOfBirth: retained.date_of_birth !== undefined ? (retained.date_of_birth as string | null) : cur.dateOfBirth,
+          age: retained.age !== undefined ? (retained.age as number | null) : cur.age,
+          height: retained.height !== undefined ? (retained.height as string | null) : cur.height,
+          weight: retained.weight !== undefined ? (retained.weight as string | null) : cur.weight,
+          seasonStats: retained.season_stats !== undefined
+            ? (retained.season_stats as typeof cur.seasonStats)
+            : cur.seasonStats,
+          clubTransferHistory: Array.isArray(retained.club_transfer_history)
+            ? (retained.club_transfer_history as typeof cur.clubTransferHistory)
+            : cur.clubTransferHistory,
+          duplicateResolution:
+            typeof retained.duplicate_resolution === 'string'
+              ? (retained.duplicate_resolution as typeof cur.duplicateResolution)
+              : cur.duplicateResolution,
+          clubOwnershipVerified:
+            typeof retained.club_ownership_verified === 'boolean'
+              ? retained.club_ownership_verified
+              : cur.clubOwnershipVerified,
+          seasonVerified:
+            typeof retained.season_verified === 'boolean'
+              ? retained.season_verified
+              : cur.seasonVerified,
+          validationStatus: decision.setValidated
+            ? 'validated'
+            : decision.actionType === 'reject_proposal'
+              ? 'rejected'
+              : 'pending',
+          quarantineReason: decision.setValidated ? null : cur.quarantineReason,
+        }
+      }
+    } else if (decision.entityType === 'standing' && Array.isArray(store.standings)) {
+      const idx = store.standings.findIndex((s) => s.dedupeKey === decision.dedupeKey || s.id === decision.dedupeKey)
+      if (idx !== -1) {
+        const cur = store.standings[idx]
+        store.standings[idx] = {
+          ...cur,
+          rank: typeof retained.rank === 'number' ? retained.rank : cur.rank,
+          played: typeof retained.played === 'number' ? retained.played : cur.played,
+          won: typeof retained.won === 'number' ? retained.won : cur.won,
+          drawn: typeof retained.drawn === 'number' ? retained.drawn : cur.drawn,
+          lost: typeof retained.lost === 'number' ? retained.lost : cur.lost,
+          goalsFor: typeof retained.goals_for === 'number' ? retained.goals_for : cur.goalsFor,
+          goalsAgainst: typeof retained.goals_against === 'number' ? retained.goals_against : cur.goalsAgainst,
+          points: typeof retained.points === 'number' ? retained.points : cur.points,
+          validationStatus: decision.setValidated
+            ? 'validated'
+            : decision.actionType === 'reject_proposal'
+              ? 'rejected'
+              : 'pending',
+          hasDiscrepancy: !decision.setValidated && cur.hasDiscrepancy,
+          updatedAt: decision.decidedAt,
+        }
+      }
+    }
+    this.pushAudit(store, actor, audit)
+    this.write(store)
+  }
+
   async recordMatchArbitration(
     match: AdminMatchItem,
     _decision: EditorialDecisionWrite,

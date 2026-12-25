@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { AdminStandingItem, AdminStatEntryItem } from '@/lib/admin-types'
+import type { AdminStandingItem, AdminStatEntryItem, PublishedFreshnessMeta } from '@/lib/admin-types'
 
 export interface PublishedClubEntry {
   slug: string
@@ -26,15 +26,36 @@ export interface PublishedPlayerEntry {
   positionCode: string
   shirtNumber: number | null
   nationality: string | null
+  dateOfBirth?: string | null
+  age?: number | null
+  height?: string | null
+  weight?: string | null
   biography: string | null
   portraitUrl: string | null
   photoVersion: number
   photoCrop: { x: number; y: number; zoom: number } | null
+  source?: string | null
+  clubTransferHistory?: Array<{
+    fromClubSlug: string
+    fromClubName: string
+    toClubSlug: string
+    toClubName: string
+    season: string
+    recordedAt: string
+    note: string
+  }>
   seasonStats: {
-    appearances?: number
-    goals?: number
-    assists?: number
-    minutes?: number
+    appearances?: number | null
+    starts?: number | null
+    goals?: number | null
+    assists?: number | null
+    minutes?: number | null
+    yellowCards?: number | null
+    redCards?: number | null
+    saves?: number | null
+    goalsConceded?: number | null
+    cleanSheets?: number | null
+    shotsOnTargetFaced?: number | null
     rating?: number | null
   } | null
   verifiedStats: boolean
@@ -63,6 +84,7 @@ export interface PublishedPublicSnapshotClient {
   cacheVersion: number
   cacheTags: Record<string, number>
   updatedAt: string
+  freshness?: PublishedFreshnessMeta
   clubs: PublishedClubEntry[]
   players: PublishedPlayerEntry[]
   matches: PublishedMatchEntry[]

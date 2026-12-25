@@ -674,6 +674,7 @@ export function AdminWorkspace() {
               <ClubsAliasesPanel
                 clubs={governanceState.clubs}
                 aliases={governanceState.aliases}
+                players={governanceState.players}
                 auditLogs={governanceState.auditLogs}
                 busy={busy}
                 onAction={handleGovernanceAction}
@@ -688,7 +689,12 @@ export function AdminWorkspace() {
                 busy={busy}
                 onAction={handleGovernanceAction}
               />
-              <PlayersGovernancePanel players={governanceState.players} />
+              <PlayersGovernancePanel
+                players={governanceState.players}
+                clubs={governanceState.clubs}
+                busy={busy}
+                onAction={handleGovernanceAction}
+              />
             </div>
           )}
           {(section === 'matches' || section === 'arbitration') && (
@@ -727,6 +733,9 @@ export function AdminWorkspace() {
             <StatsManagerPanel
               statsEntries={governanceState.statsEntries ?? []}
               clubs={governanceState.clubs}
+              players={governanceState.players}
+              standings={governanceState.standings ?? []}
+              season={governanceState.season}
               busy={busy}
               onAction={handleGovernanceAction}
             />

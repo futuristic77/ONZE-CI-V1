@@ -4,30 +4,82 @@ import { useState } from 'react'
 import { DataStatusNotice } from '@/components/data-status-notice'
 import { ClubCrestBadge } from '@/components/onze-visuals'
 import { MatchGlassCard } from '@/components/views/matches-view'
-import { CLUBS, FIXTURES, STANDINGS_BY_MODE, getClubBySlug } from '@/lib/onze-data'
+import { STANDINGS_BY_MODE } from '@/lib/onze-data'
+import { usePublishedOverlay } from '@/lib/published-context'
+import {
+  formatFreshnessSummaryFr,
+  getMergedClubs,
+  getMergedFixtures,
+  resolveMergedClub,
+} from '@/lib/published-merge'
 
 export function CompetitionView() {
+  const { snapshot } = usePublishedOverlay()
   const [tableMode, setTableMode] = useState<'general' | 'home' | 'away'>('general')
   const [matchday, setMatchday] = useState(12)
   const [showAllRows, setShowAllRows] = useState(false)
   const [fixtureFilter, setFixtureFilter] = useState<'all' | 'upcoming' | 'finished'>('all')
 
-  const rows = STANDINGS_BY_MODE[tableMode]
-  const podium = [rows[1], rows[0], rows[2]] // 2e left, 1er center elevated, 3e right
+  const hasPublishedStandings = Boolean(snapshot && snapshot.standings.length > 0)
+  const freshnessSummary = formatFreshnessSummaryFr(snapshot?.freshness)
+  const publishedRows = hasPublishedStandings
+    ? [...snapshot!.standings]
+        .sort((a, b) => a.rank - b.rank)
+        .map((r) => {
+          const diffVal = r.goalsFor - r.goalsAgainst
+          return {
+            rank: r.rank,
+            clubSlug: r.clubSlug,
+            clubName: r.clubName,
+            played: r.played,
+            won: r.won,
+            drawn: r.drawn,
+            lost: r.lost,
+            goalsFor: r.goalsFor,
+            goalsAgainst: r.goalsAgainst,
+            diff: diffVal > 0 ? `+${diffVal}` : String(diffVal),
+            points: r.points,
+          }
+        })
+    : []
+
+  const splitUnavailable = hasPublishedStandings && tableMode !== 'general'
+  const rows = hasPublishedStandings
+    ? tableMode === 'general'
+      ? publishedRows
+      : []
+    : STANDINGS_BY_MODE[tableMode]
+  const podium = [rows[1], rows[0], rows[2]].filter(Boolean)
   const visibleRows = showAllRows ? rows : rows.slice(0, 6)
 
-  const filteredFixtures = FIXTURES.filter((f) => {
-    if (fixtureFilter === 'upcoming') return f.status === 'scheduled'
-    if (fixtureFilter === 'finished') return f.status === 'finished' || f.status === 'live'
-    return true
-  }).slice(0, 4)
+  const totalGoalsFor = hasPublishedStandings
+    ? publishedRows.reduce((acc, r) => acc + r.goalsFor, 0)
+    : 21
+  const totalPlayedTeams = hasPublishedStandings
+    ? publishedRows.reduce((acc, r) => acc + r.played, 0)
+    : 12
+  const goalsPerTeamMatch = totalPlayedTeams > 0 ? (totalGoalsFor / totalPlayedTeams).toFixed(2) : '—'
+
+  const filteredFixtures = getMergedFixtures(snapshot)
+    .filter((f) => {
+      if (fixtureFilter === 'upcoming') return f.status === 'scheduled'
+      if (fixtureFilter === 'finished') return f.status === 'finished' || f.status === 'live'
+      return true
+    })
+    .slice(0, 4)
+
+  const sidebarClubs = getMergedClubs(snapshot).filter((c) => c.slug !== 'demo-abidjan').slice(0, 8)
 
   return (
     <div className="page-shell competition-shell" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <DataStatusNotice
-        status="demo"
+        status={hasPublishedStandings ? 'official_verified' : 'demo'}
         sectionLabel="Classement Ligue 1"
-        detail="Ce tableau présente les données de démonstration ONZE CI ; le classement collecté sur 10namic, AFAD et ASEC reste en prévalidation sur STAGING."
+        detail={
+          hasPublishedStandings
+            ? `${freshnessSummary ? `${freshnessSummary} · ` : ''}Classement publié après validation arithmétique et éditoriale (cache #${snapshot?.cacheVersion ?? 1}).`
+            : 'Ce tableau présente les données de démonstration ONZE CI ; le classement collecté sur 10namic, AFAD et ASEC reste en prévalidation sur STAGING.'
+        }
         compact
       />
 
@@ -39,26 +91,30 @@ export function CompetitionView() {
               <Trophy size={18} style={{ color: '#D49B1A' }} />
               <span>
                 <strong>LIGUE 1 LONACI</strong>
-                <small>Saison 2026–2027</small>
+                <small>Saison {snapshot?.freshness?.season ?? '2026-2027'}</small>
               </span>
             </span>
             <h1 id="competition-heading" className="standings-hero-title">
               Classement
             </h1>
             <p className="standings-hero-sub">La hiérarchie du championnat en un coup d&apos;œil</p>
-            <p className="standings-hero-round-mobile tabular-nums">Journée {matchday} / 30</p>
+            <p className="standings-hero-round-mobile tabular-nums">
+              {hasPublishedStandings ? `Saison ${snapshot?.freshness?.season ?? '2026-2027'} · Classement vérifié` : `Journée ${matchday} / 30`}
+            </p>
           </div>
 
-          <div className="round-pill-control liquid-glass desktop-round-pill" role="group" aria-label="Sélectionner une journée">
-            <button type="button" aria-label="Journée précédente" onClick={() => setMatchday((d) => Math.max(1, d - 1))}>
-              <ChevronLeft size={14} />
-            </button>
-            <CalendarDays size={14} style={{ color: '#0EA652' }} />
-            <span className="tabular-nums">Journée {matchday} / 30</span>
-            <button type="button" aria-label="Journée suivante" onClick={() => setMatchday((d) => Math.min(30, d + 1))}>
-              <ChevronRight size={14} />
-            </button>
-          </div>
+          {!hasPublishedStandings && (
+            <div className="round-pill-control liquid-glass desktop-round-pill" role="group" aria-label="Sélectionner une journée">
+              <button type="button" aria-label="Journée précédente" onClick={() => setMatchday((d) => Math.max(1, d - 1))}>
+                <ChevronLeft size={14} />
+              </button>
+              <CalendarDays size={14} style={{ color: '#0EA652' }} />
+              <span className="tabular-nums">Journée {matchday} / 30</span>
+              <button type="button" aria-label="Journée suivante" onClick={() => setMatchday((d) => Math.min(30, d + 1))}>
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* 3-COLUMN LIQUID GLASS PODIUM (Screen 2 exact data & frosted tints) */}
@@ -66,7 +122,7 @@ export function CompetitionView() {
           {podium.map((team, idx) => {
             const isFirst = idx === 1
             const isThird = idx === 2
-            const club = getClubBySlug(team.clubSlug)
+            const club = resolveMergedClub(team.clubSlug, snapshot)
             const tintClass = isFirst
               ? 'liquid-glass-champagne is-first'
               : isThird
@@ -130,58 +186,70 @@ export function CompetitionView() {
 
         {/* TABLEAU CLASSEMENT LIQUID GLASS */}
         <div className="standings-glass-panel liquid-glass">
-          <div className="full-standings-table-wrap">
-            <table className="full-standings-table tabular-nums" aria-label="Classement Ligue 1 LONACI">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Club</th>
-                  <th>MJ</th>
-                  <th>V</th>
-                  <th className="col-desktop-only">N</th>
-                  <th className="col-desktop-only">D</th>
-                  <th className="col-desktop-only">BP / BC</th>
-                  <th>Diff</th>
-                  <th>PTS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleRows.map((row) => {
-                  const club = getClubBySlug(row.clubSlug)
-                  const zoneClass =
-                    row.rank === 1
-                      ? 'is-zone-leader'
-                      : row.rank === 2
-                        ? 'is-zone-second'
-                        : row.rank === 3
-                          ? 'is-zone-continental'
-                          : undefined
-                  return (
-                    <tr key={row.clubSlug} className={zoneClass}>
-                      <td>{String(row.rank).padStart(2, '0')}</td>
-                      <td>
-                        <Link to="/clubs/$clubSlug" params={{ clubSlug: row.clubSlug }} className="compact-standings-club">
-                          <ClubCrestBadge club={club} size={22} />
-                          <span>{row.clubName}</span>
-                        </Link>
-                      </td>
-                      <td>{row.played}</td>
-                      <td>{row.won}</td>
-                      <td className="col-desktop-only">{row.drawn}</td>
-                      <td className="col-desktop-only">{row.lost}</td>
-                      <td className="col-desktop-only">
-                        {row.goalsFor} / {row.goalsAgainst}
-                      </td>
-                      <td>{row.diff}</td>
-                      <td>
-                        <strong>{row.points}</strong>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+          {splitUnavailable ? (
+            <div className="onze-empty-stat-state" role="status" style={{ margin: 16 }}>
+              <div>
+                <strong>Donnée indisponible</strong>
+                <p>
+                  La ventilation domicile / extérieur n&apos;est pas publiée par les sources publiques vérifiées.
+                  Sélectionnez « Général » pour consulter le classement validé.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="full-standings-table-wrap">
+              <table className="full-standings-table tabular-nums" aria-label="Classement Ligue 1 LONACI">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Club</th>
+                    <th>MJ</th>
+                    <th>V</th>
+                    <th className="col-desktop-only">N</th>
+                    <th className="col-desktop-only">D</th>
+                    <th className="col-desktop-only">BP / BC</th>
+                    <th>Diff</th>
+                    <th>PTS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleRows.map((row) => {
+                    const club = resolveMergedClub(row.clubSlug, snapshot)
+                    const zoneClass =
+                      row.rank === 1
+                        ? 'is-zone-leader'
+                        : row.rank === 2
+                          ? 'is-zone-second'
+                          : row.rank === 3
+                            ? 'is-zone-continental'
+                            : undefined
+                    return (
+                      <tr key={row.clubSlug} className={zoneClass}>
+                        <td>{String(row.rank).padStart(2, '0')}</td>
+                        <td>
+                          <Link to="/clubs/$clubSlug" params={{ clubSlug: row.clubSlug }} className="compact-standings-club">
+                            <ClubCrestBadge club={club} size={22} />
+                            <span>{row.clubName}</span>
+                          </Link>
+                        </td>
+                        <td>{row.played}</td>
+                        <td>{row.won}</td>
+                        <td className="col-desktop-only">{row.drawn}</td>
+                        <td className="col-desktop-only">{row.lost}</td>
+                        <td className="col-desktop-only">
+                          {row.goalsFor} / {row.goalsAgainst}
+                        </td>
+                        <td>{row.diff}</td>
+                        <td>
+                          <strong>{row.points}</strong>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           <div className="standings-panel-footer">
             <button
@@ -281,23 +349,25 @@ export function CompetitionView() {
             <div className="season-stats-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
               <div className="season-stat-box tabular-nums">
                 <label>Buts marqués</label>
-                <strong>21</strong>
-                <small>1,75 / match (leader)</small>
+                <strong>{totalGoalsFor}</strong>
+                <small>{hasPublishedStandings ? `${goalsPerTeamMatch} / équipe-match` : '1,75 / match (leader)'}</small>
               </div>
               <div className="season-stat-box tabular-nums">
-                <label>Buts encaissés</label>
-                <strong>9</strong>
-                <small style={{ color: '#F27D16' }}>0,75 / match</small>
+                <label>{hasPublishedStandings ? 'Équipes publiées' : 'Buts encaissés'}</label>
+                <strong>{hasPublishedStandings ? publishedRows.length : 9}</strong>
+                <small style={{ color: '#F27D16' }}>
+                  {hasPublishedStandings ? 'Contrôle mathématique OK' : '0,75 / match'}
+                </small>
               </div>
               <div className="season-stat-box tabular-nums">
                 <label>Possession moyenne</label>
-                <strong>56,4%</strong>
-                <small>Moyenne du Top 3</small>
+                <strong>{hasPublishedStandings ? 'Indisp.' : '56,4%'}</strong>
+                <small>{hasPublishedStandings ? 'Donnée indisponible' : 'Moyenne du Top 3'}</small>
               </div>
               <div className="season-stat-box tabular-nums">
                 <label>Clean Sheets</label>
-                <strong>6</strong>
-                <small>Sur 12 journées</small>
+                <strong>{hasPublishedStandings ? 'Indisp.' : '6'}</strong>
+                <small>{hasPublishedStandings ? 'Donnée indisponible' : 'Sur 12 journées'}</small>
               </div>
             </div>
           </section>
@@ -310,14 +380,12 @@ export function CompetitionView() {
               </Link>
             </div>
             <div className="clubs-discover-strip" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-              {CLUBS.filter((c) => c.slug !== 'demo-abidjan')
-                .slice(0, 8)
-                .map((club) => (
-                  <Link key={club.id} to="/clubs/$clubSlug" params={{ clubSlug: club.slug }} className="club-discover-tile">
-                    <ClubCrestBadge club={club} size={32} />
-                    <span>{club.shortName}</span>
-                  </Link>
-                ))}
+              {sidebarClubs.map((club) => (
+                <Link key={club.id} to="/clubs/$clubSlug" params={{ clubSlug: club.slug }} className="club-discover-tile">
+                  <ClubCrestBadge club={club} size={32} />
+                  <span>{club.shortName}</span>
+                </Link>
+              ))}
             </div>
           </section>
         </div>

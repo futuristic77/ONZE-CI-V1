@@ -6,6 +6,7 @@ import type {
   AdminStatEntryItem,
   PublicationBatchItem,
   PublicationWorkflowStatus,
+  PublishedFreshnessMeta,
 } from '../admin-types.ts'
 import type { AdminActor } from './admin-auth.ts'
 import {
@@ -67,10 +68,16 @@ export interface PublishedPublicSnapshot {
     positionCode: string
     shirtNumber: number | null
     nationality: string | null
+    dateOfBirth?: string | null
+    age?: number | null
+    height?: string | null
+    weight?: string | null
     biography: string | null
     portraitUrl: string | null
     photoVersion: number
     photoCrop: { x: number; y: number; zoom: number } | null
+    source?: string | null
+    clubTransferHistory?: EditorialPlayerOverride['clubTransferHistory']
     seasonStats: EditorialPlayerOverride['seasonStats']
     verifiedStats: boolean
   }>
@@ -94,6 +101,7 @@ export interface PublishedPublicSnapshot {
   standings: AdminStandingItem[]
   statsEntries: AdminStatEntryItem[]
   mediaByEntity: Record<string, { url: string; version: number; cropHint: { x: number; y: number; zoom: number } | null; altText: string }>
+  freshness?: PublishedFreshnessMeta
 }
 
 const READY_STATUSES = new Set<PublicationWorkflowStatus>(['validated', 'ready_to_publish'])
@@ -475,7 +483,338 @@ export function applyPublicationBatch(params: {
   return { batch, simulation: sim }
 }
 
-export function buildPublishedPublicSnapshot(overlay: EditorialOverlayStore): PublishedPublicSnapshot {
+function slugifyEditorialKey(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+function mapPlayerPositionGroup(
+  positionLabel: string | null | undefined,
+  positionCode: string | null | undefined,
+): EditorialPlayerOverride['positionGroup'] {
+  const combined = `${positionLabel ?? ''} ${positionCode ?? ''}`.toLowerCase()
+  if (combined.includes('gardien') || combined === 'gk') return 'Gardiens'
+  if (combined.includes('défens') || combined.includes('defens') || combined === 'df') return 'Défenseurs'
+  if (combined.includes('attaqu') || combined.includes('avant') || combined.includes('buteur') || combined === 'fw') {
+    return 'Attaquants'
+  }
+  return 'Milieux'
+}
+
+export function promoteValidatedGovernanceToOverlay(params: {
+  store: GovernanceStore
+  overlay: EditorialOverlayStore
+  actor: AdminActor
+  season?: string
+}): {
+  promotedCounts: { clubs: number; matches: number; standings: number; players: number }
+  skippedCounts: { matches: number; standings: number; players: number }
+  promotedIds: string[]
+} {
+  const { store, overlay, actor } = params
+  const targetSeason = params.season || store.season || overlay.settings.season || '2026-2027'
+  const now = new Date().toISOString()
+  const actorLabel = actor.email ?? actor.id
+
+  const promotedIds: string[] = []
+  const promotedCounts = { clubs: 0, matches: 0, standings: 0, players: 0 }
+  const skippedCounts = { matches: 0, standings: 0, players: 0 }
+
+  const existingClubSlugs = new Set(overlay.clubs.map((c) => c.canonicalSlug))
+  for (const c of store.clubs) {
+    if (c.isActive === false || existingClubSlugs.has(c.canonicalSlug)) continue
+    overlay.clubs.push({
+      canonicalSlug: c.canonicalSlug,
+      officialName: c.officialName,
+      shortName: c.shortName,
+      city: c.city ?? '',
+      stadium: c.stadium ?? '',
+      primaryColor: c.primaryColor || '#0EA652',
+      secondaryColor: c.secondaryColor || '#141715',
+      description: c.description ?? '',
+      logoUrl: c.logoUrl ?? null,
+      logoVersion: c.logoVersion ?? 1,
+      coverUrl: c.coverUrl ?? null,
+      isActive: true,
+      isCustom: false,
+      publicationStatus: 'ready_to_publish',
+      updatedAt: now,
+      updatedBy: actorLabel,
+    })
+    existingClubSlugs.add(c.canonicalSlug)
+    promotedIds.push(`club:${c.canonicalSlug}`)
+    promotedCounts.clubs += 1
+  }
+
+  const existingMatchKeys = new Set<string>()
+  for (const m of overlay.matches) {
+    existingMatchKeys.add(m.id)
+    existingMatchKeys.add(m.dedupeKey)
+  }
+  for (const m of store.matches) {
+    if (m.season !== targetSeason) continue
+    if (existingMatchKeys.has(m.id) || existingMatchKeys.has(m.dedupeKey)) continue
+    const eligible =
+      m.validationStatus === 'validated' &&
+      m.seasonVerified === true &&
+      !m.hasDiscrepancy &&
+      m.status !== 'unknown' &&
+      m.status !== 'live'
+    if (!eligible) {
+      skippedCounts.matches += 1
+      continue
+    }
+    const primarySrc = m.sources[0]?.source ?? '10namic'
+    overlay.matches.push({
+      id: m.id,
+      season: m.season,
+      matchday: m.matchday,
+      dedupeKey: m.dedupeKey,
+      homeSlug: m.homeSlug,
+      homeName: m.homeName,
+      awaySlug: m.awaySlug,
+      awayName: m.awayName,
+      kickoffLabel: m.kickoffLabel,
+      venue: m.venue,
+      status: m.status,
+      homeScore: m.homeScore,
+      awayScore: m.awayScore,
+      statsJson: m.statsJson ?? null,
+      notes: m.priorDecisions[0]?.justification ?? null,
+      source: primarySrc,
+      isCustom: false,
+      publicationStatus: 'ready_to_publish',
+      updatedAt: now,
+      updatedBy: actorLabel,
+    })
+    existingMatchKeys.add(m.id)
+    existingMatchKeys.add(m.dedupeKey)
+    promotedIds.push(`match:${m.id}`)
+    promotedCounts.matches += 1
+  }
+
+  const existingStandingKeys = new Set<string>()
+  for (const s of overlay.standings) {
+    existingStandingKeys.add(s.id)
+    existingStandingKeys.add(`${s.season}:${s.clubSlug}`)
+  }
+  for (const s of store.standings ?? []) {
+    if (s.season !== targetSeason) continue
+    if (existingStandingKeys.has(s.id) || existingStandingKeys.has(`${s.season}:${s.clubSlug}`)) continue
+    const eligible =
+      s.validationStatus === 'validated' &&
+      s.seasonVerified !== false &&
+      !s.hasDiscrepancy &&
+      isStandingMathValid(s)
+    if (!eligible) {
+      skippedCounts.standings += 1
+      continue
+    }
+    overlay.standings.push({
+      ...s,
+      publicationStatus: 'ready_to_publish',
+      updatedAt: now,
+    })
+    existingStandingKeys.add(s.id)
+    existingStandingKeys.add(`${s.season}:${s.clubSlug}`)
+    promotedIds.push(`standing:${s.id}`)
+    promotedCounts.standings += 1
+  }
+  overlay.standings.sort((a, b) => a.rank - b.rank || b.points - a.points)
+
+  const existingPlayerById = new Map<string, EditorialPlayerOverride>()
+  const existingPlayerByClubSlug = new Map<string, EditorialPlayerOverride>()
+  for (const p of overlay.players) {
+    existingPlayerById.set(p.id, p)
+    existingPlayerByClubSlug.set(`${p.clubSlug}:${p.slug}`, p)
+  }
+
+  for (const p of store.players) {
+    if (p.season !== targetSeason) continue
+    const slug = p.slug || slugifyEditorialKey(p.fullName)
+    const eligible =
+      p.validationStatus === 'validated' &&
+      p.clubOwnershipVerified === true &&
+      p.seasonVerified === true &&
+      p.duplicateResolution !== 'quarantined_duplicate'
+    if (!eligible) {
+      skippedCounts.players += 1
+      continue
+    }
+
+    const posGroup = mapPlayerPositionGroup(p.positionLabel, p.positionCode)
+    const posCode = p.positionCode || posGroup.slice(0, 3).toUpperCase()
+    const rawStats = p.seasonStats ?? {}
+    const nextStats: EditorialPlayerOverride['seasonStats'] = {
+      appearances: rawStats.appearances ?? null,
+      starts: rawStats.starts ?? null,
+      minutes: rawStats.minutes ?? null,
+      goals: rawStats.goals ?? null,
+      assists: rawStats.assists ?? null,
+      yellowCards: rawStats.yellowCards ?? null,
+      redCards: rawStats.redCards ?? null,
+      saves: rawStats.saves ?? null,
+      goalsConceded: rawStats.goalsConceded ?? null,
+      cleanSheets: rawStats.cleanSheets ?? null,
+      shotsOnTargetFaced: rawStats.shotsOnTargetFaced ?? null,
+    }
+    const hasVerifiedNumericStats = Object.values(nextStats).some(
+      (v) => typeof v === 'number' && Number.isFinite(v),
+    )
+
+    const existing = existingPlayerById.get(p.id) ?? existingPlayerByClubSlug.get(`${p.clubSlug}:${slug}`)
+    if (existing) {
+      if (!existing.isCustom) {
+        const nextPayload = {
+          fullName: p.fullName,
+          clubSlug: p.clubSlug,
+          clubName: p.clubName,
+          positionGroup: posGroup,
+          positionCode: posCode,
+          shirtNumber: p.shirtNumber ?? null,
+          nationality: p.nationality ?? null,
+          dateOfBirth: p.dateOfBirth ?? null,
+          age: p.age ?? null,
+          height: p.height ?? null,
+          weight: p.weight ?? null,
+          clubTransferHistory: p.clubTransferHistory,
+          seasonStats: nextStats,
+          verifiedStats: hasVerifiedNumericStats,
+          source: p.source,
+        }
+        const changed =
+          existing.fullName !== nextPayload.fullName ||
+          existing.clubSlug !== nextPayload.clubSlug ||
+          existing.positionCode !== nextPayload.positionCode ||
+          existing.shirtNumber !== nextPayload.shirtNumber ||
+          existing.nationality !== nextPayload.nationality ||
+          (existing.age ?? null) !== nextPayload.age ||
+          (existing.height ?? null) !== nextPayload.height ||
+          JSON.stringify(existing.seasonStats ?? {}) !== JSON.stringify(nextPayload.seasonStats) ||
+          JSON.stringify(existing.clubTransferHistory ?? []) !== JSON.stringify(nextPayload.clubTransferHistory ?? [])
+        if (changed) {
+          Object.assign(existing, nextPayload, {
+            publicationStatus: 'ready_to_publish' as const,
+            updatedAt: now,
+            updatedBy: actorLabel,
+          })
+          promotedIds.push(`player:${p.id}`)
+          promotedCounts.players += 1
+        }
+      }
+      continue
+    }
+
+    const nextPlayer: EditorialPlayerOverride = {
+      id: p.id,
+      slug,
+      season: p.season,
+      fullName: p.fullName,
+      clubSlug: p.clubSlug,
+      clubName: p.clubName,
+      positionGroup: posGroup,
+      positionCode: posCode,
+      shirtNumber: p.shirtNumber ?? null,
+      nationality: p.nationality ?? null,
+      dateOfBirth: p.dateOfBirth ?? null,
+      age: p.age ?? null,
+      biography: p.biography ?? null,
+      height: p.height ?? null,
+      weight: p.weight ?? null,
+      preferredFoot: p.preferredFoot ?? null,
+      portraitUrl: p.portraitUrl ?? null,
+      photoVersion: p.photoVersion ?? 1,
+      photoCrop: p.photoCrop ?? null,
+      ...(p.clubTransferHistory && p.clubTransferHistory.length > 0
+        ? { clubTransferHistory: p.clubTransferHistory }
+        : {}),
+      seasonStats: nextStats,
+      verifiedStats: hasVerifiedNumericStats,
+      source: p.source,
+      isCustom: false,
+      publicationStatus: 'ready_to_publish',
+      updatedAt: now,
+      updatedBy: actorLabel,
+    }
+    overlay.players.push(nextPlayer)
+    existingPlayerById.set(p.id, nextPlayer)
+    existingPlayerByClubSlug.set(`${p.clubSlug}:${slug}`, nextPlayer)
+    promotedIds.push(`player:${p.id}`)
+    promotedCounts.players += 1
+  }
+
+  // Sync validated player goalscorers into statsEntries cleanly when verified goals > 0
+  for (const p of overlay.players) {
+    if (p.season !== targetSeason) continue
+    if (!READY_STATUSES.has(p.publicationStatus) && p.publicationStatus !== 'published') continue
+    const goals = p.seasonStats?.goals
+    if (typeof goals !== 'number' || !Number.isFinite(goals) || goals <= 0) continue
+    const statId = `stat-scorer-${p.id}`
+    const normalizedName = p.fullName.trim().toLowerCase()
+    const existingStat = overlay.statsEntries.find(
+      (s) =>
+        s.category === 'scorer' &&
+        s.season === p.season &&
+        (s.id === statId ||
+          s.entityId === p.id ||
+          (s.clubSlug === p.clubSlug && s.entityName.trim().toLowerCase() === normalizedName)),
+    )
+    if (!existingStat) {
+      overlay.statsEntries.push({
+        id: statId,
+        season: p.season,
+        category: 'scorer',
+        entityType: 'player',
+        entityId: p.id,
+        entityName: p.fullName,
+        clubSlug: p.clubSlug,
+        metricLabel: 'Buts',
+        metricValue: goals,
+        verified: true,
+        source: p.source,
+        note: `Synchronisé depuis la fiche joueur validée (${p.source.toUpperCase()}).`,
+        provenanceLabel: `Source vérifiée · ${p.source.toUpperCase()}`,
+        publicationStatus: 'ready_to_publish',
+        updatedAt: now,
+      })
+      promotedIds.push(`stat:${statId}`)
+    } else if (existingStat.metricValue !== goals || existingStat.clubSlug !== p.clubSlug || existingStat.entityId !== p.id) {
+      existingStat.entityId = p.id
+      existingStat.metricValue = goals
+      existingStat.clubSlug = p.clubSlug
+      existingStat.entityName = p.fullName
+      existingStat.verified = true
+      existingStat.source = p.source
+      existingStat.publicationStatus = 'ready_to_publish'
+      existingStat.updatedAt = now
+      promotedIds.push(`stat:${existingStat.id}`)
+    }
+  }
+
+  overlay.auditTrail.unshift({
+    id: `aud-prom-${crypto.randomUUID().slice(0, 8)}`,
+    createdAt: now,
+    actorId: actor.id,
+    actorEmail: actor.email,
+    action: 'promote_validated_staging',
+    targetType: 'publication_staging_bridge',
+    targetId: targetSeason,
+    beforeState: null,
+    afterState: { promotedCounts, skippedCounts },
+    justification: `Import des données STAGING validées vers le brouillon prêt à publier (${promotedIds.length} entité(s))`,
+  })
+
+  return { promotedCounts, skippedCounts, promotedIds }
+}
+
+export function buildPublishedPublicSnapshot(
+  overlay: EditorialOverlayStore,
+  store?: GovernanceStore | null,
+): PublishedPublicSnapshot {
   const pubClubs = overlay.clubs.filter((c) => c.publicationStatus === 'published')
   const pubPlayers = overlay.players.filter((p) => p.publicationStatus === 'published')
   const pubMatches = overlay.matches.filter((m) => m.publicationStatus === 'published')
@@ -511,9 +850,13 @@ export function buildPublishedPublicSnapshot(overlay: EditorialOverlayStore): Pu
       stadium: c.stadium,
       primaryColor: c.primaryColor,
       secondaryColor: c.secondaryColor,
-      logoUrl: mediaByEntity[`club_logo:${c.canonicalSlug}`]?.url ?? c.logoUrl,
+      logoUrl:
+        mediaByEntity[`club_logo:${c.canonicalSlug}`]?.url ??
+        (c.logoUrl && !c.logoUrl.startsWith('/api/media/') ? c.logoUrl : null),
       logoVersion: mediaByEntity[`club_logo:${c.canonicalSlug}`]?.version ?? c.logoVersion,
-      coverUrl: mediaByEntity[`club_cover:${c.canonicalSlug}`]?.url ?? c.coverUrl,
+      coverUrl:
+        mediaByEntity[`club_cover:${c.canonicalSlug}`]?.url ??
+        (c.coverUrl && !c.coverUrl.startsWith('/api/media/') ? c.coverUrl : null),
       description: c.description,
     })),
     players: pubPlayers.map((p: EditorialPlayerOverride) => ({
@@ -527,10 +870,27 @@ export function buildPublishedPublicSnapshot(overlay: EditorialOverlayStore): Pu
       positionCode: p.positionCode,
       shirtNumber: p.shirtNumber,
       nationality: p.nationality,
+      dateOfBirth: p.dateOfBirth ?? null,
+      age: p.age ?? null,
+      height: p.height ?? null,
+      weight: p.weight ?? null,
       biography: p.biography,
-      portraitUrl: mediaByEntity[`player_photo:${p.id}`]?.url ?? mediaByEntity[`player_photo:${p.slug}`]?.url ?? p.portraitUrl,
-      photoVersion: mediaByEntity[`player_photo:${p.id}`]?.version ?? p.photoVersion,
-      photoCrop: mediaByEntity[`player_photo:${p.id}`]?.cropHint ?? p.photoCrop,
+      portraitUrl:
+        mediaByEntity[`player_photo:${p.id}`]?.url ??
+        mediaByEntity[`player_photo:${p.slug}`]?.url ??
+        (p.portraitUrl && !p.portraitUrl.startsWith('/api/media/') ? p.portraitUrl : null),
+      photoVersion:
+        mediaByEntity[`player_photo:${p.id}`]?.version ??
+        mediaByEntity[`player_photo:${p.slug}`]?.version ??
+        p.photoVersion,
+      photoCrop:
+        mediaByEntity[`player_photo:${p.id}`]?.cropHint ??
+        mediaByEntity[`player_photo:${p.slug}`]?.cropHint ??
+        p.photoCrop,
+      source: p.source,
+      ...(p.clubTransferHistory && p.clubTransferHistory.length > 0
+        ? { clubTransferHistory: p.clubTransferHistory }
+        : {}),
       seasonStats: p.seasonStats,
       verifiedStats: p.verifiedStats,
     })),
@@ -554,6 +914,46 @@ export function buildPublishedPublicSnapshot(overlay: EditorialOverlayStore): Pu
     standings: pubStandings,
     statsEntries: pubStats,
     mediaByEntity,
+    freshness: (() => {
+      const collectedTimestamps = (store?.sources ?? [])
+        .map((s) => s.lastCollectedAt)
+        .filter((d): d is string => Boolean(d) && !Number.isNaN(Date.parse(d)))
+        .sort((a, b) => Date.parse(b) - Date.parse(a))
+      const verifiedTimestamps = [
+        ...pubMatches.map((m) => m.updatedAt),
+        ...pubStandings.map((s) => s.updatedAt),
+        ...pubPlayers.map((p) => p.updatedAt),
+        ...pubStats.map((s) => s.updatedAt),
+      ]
+        .filter((d): d is string => Boolean(d) && !Number.isNaN(Date.parse(d)))
+        .sort((a, b) => Date.parse(b) - Date.parse(a))
+      const activeSources = Array.from(
+        new Set([
+          ...(store?.sources ?? [])
+            .filter(
+              (s) =>
+                s.mode === 'scraper' &&
+                s.healthStatus !== 'blocked' &&
+                (s.observationsCount ?? 0) > 0,
+            )
+            .map((s) => s.source),
+          ...pubMatches.map((m) => m.source),
+          ...pubStandings.map((s) => s.source),
+          ...pubPlayers.map((p) => p.source),
+          ...pubStats.map((s) => s.source),
+        ]),
+      ).filter((s) => s && s !== 'sofascore' && s !== 'api_football')
+      const publishedAt = overlay.publications[0]?.publishedAt ?? new Date().toISOString()
+      return {
+        lastCollectedAt: collectedTimestamps[0] ?? null,
+        lastVerifiedAt: verifiedTimestamps[0] ?? overlay.publications[0]?.publishedAt ?? null,
+        publishedAt,
+        season: overlay.settings.season || store?.season || '2026-2027',
+        activeSources,
+        liveMatchEnabled: false as const,
+        autoPublishEnabled: false as const,
+      }
+    })(),
   }
 }
 

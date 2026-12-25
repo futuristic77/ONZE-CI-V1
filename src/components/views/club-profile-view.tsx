@@ -10,19 +10,59 @@ import {
 } from '@/components/onze-visuals'
 import { OnzePlayerCard } from '@/components/player-card'
 import { ClubSquadList } from '@/components/club-squad-list'
-import { CLUBS, FIXTURES, NEWS_ITEMS, PLAYERS, getClubBySlug, getPlayerThumbnailUrl } from '@/lib/onze-data'
+import { NEWS_ITEMS, PLAYERS, getPlayerThumbnailUrl, type PlayerProfile } from '@/lib/onze-data'
 import { adaptDemoPlayer } from '@/lib/player-analytics'
+import { usePublishedOverlay } from '@/lib/published-context'
+import {
+  adaptPublishedPlayerToClubSquadProfile,
+  getMergedClubs,
+  getMergedFixtures,
+  resolveMergedClub,
+} from '@/lib/published-merge'
 
 type ClubTab = 'overview' | 'squad' | 'stats' | 'matches' | 'history' | 'cards'
 
 export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
-  const club = getClubBySlug(clubSlug)
+  const { snapshot, getPlayerPhoto } = usePublishedOverlay()
+  const club = resolveMergedClub(clubSlug, snapshot)
   const [activeTab, setActiveTab] = useState<ClubTab>('overview')
   const [matchFilter, setMatchFilter] = useState<'all' | 'upcoming' | 'finished'>('all')
 
-  const clubPlayers = PLAYERS.filter((player) => player.clubSlug === club.slug)
+  const publishedClubPlayers = (snapshot?.players ?? [])
+    .filter((p) => p.clubSlug === club.slug)
+    .map((p) => adaptPublishedPlayerToClubSquadProfile(p, snapshot))
+  const hasPublishedPlayersCatalog = Boolean(snapshot && snapshot.players.length > 0)
+  const baseClubPlayers = club.isPublished || hasPublishedPlayersCatalog
+    ? []
+    : PLAYERS.filter((player) => player.clubSlug === club.slug)
+  const pubPlayerBySlug = new Map(publishedClubPlayers.map((p) => [p.slug, p]))
+  const clubPlayers = [
+    ...publishedClubPlayers.filter((p) => !baseClubPlayers.some((bp) => bp.slug === p.slug)),
+    ...baseClubPlayers.map((bp) => pubPlayerBySlug.get(bp.slug) ?? bp),
+  ]
+  const statScorer = (snapshot?.statsEntries ?? [])
+    .filter((st) => st.category === 'scorer' && st.verified && st.clubSlug === club.slug)
+    .sort((a, b) => b.metricValue - a.metricValue)[0] ?? null
+  const squadTopScorer = publishedClubPlayers
+    .filter((p) => typeof p.seasonStats.goals === 'number' && p.seasonStats.goals > 0)
+    .sort((a, b) => (b.seasonStats.goals ?? 0) - (a.seasonStats.goals ?? 0))[0] ?? null
+  const clubVerifiedScorer = statScorer
+    ? { name: statScorer.entityName, goals: statScorer.metricValue, source: statScorer.source.toUpperCase() }
+    : squadTopScorer
+      ? { name: squadTopScorer.name, goals: squadTopScorer.seasonStats.goals!, source: 'ONZE CI' }
+      : null
+  const clubVerifiedAssister = (snapshot?.statsEntries ?? [])
+    .filter((st) => st.category === 'assist' && st.verified && st.clubSlug === club.slug)
+    .sort((a, b) => b.metricValue - a.metricValue)[0] ?? null
   const featuredPlayer = clubPlayers[0]
-  const clubFixtures = FIXTURES.filter((match) => match.homeSlug === club.slug || match.awaySlug === club.slug)
+  const featuredPlayerThumb = featuredPlayer
+    ? (getPlayerPhoto(featuredPlayer.id)?.url ??
+      getPlayerPhoto(featuredPlayer.slug)?.url ??
+      getPlayerThumbnailUrl(featuredPlayer.portraitUrl))
+    : null
+  const clubFixtures = getMergedFixtures(snapshot).filter(
+    (match) => match.homeSlug === club.slug || match.awaySlug === club.slug,
+  )
   const clubNews = NEWS_ITEMS.filter((item) => !item.clubSlug || item.clubSlug === club.slug).slice(0, 3)
 
   const clubMatches = clubFixtures.filter((match) => {
@@ -35,7 +75,8 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
   const opponentSlug = nextMatch
     ? nextMatch.homeSlug === club.slug ? nextMatch.awaySlug : nextMatch.homeSlug
     : null
-  const nextOpponentClub = opponentSlug ? getClubBySlug(opponentSlug) : null
+  const nextOpponentClub = opponentSlug ? resolveMergedClub(opponentSlug, snapshot) : null
+  const allQuickClubs = getMergedClubs(snapshot).slice(0, 4)
   const pendingTabScroll = useRef<ClubTab | null>(null)
 
   const selectClubTab = (tab: ClubTab) => {
@@ -59,9 +100,13 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
   return (
     <div className="page-shell" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <DataStatusNotice
-        status="demo"
+        status={club.isPublished ? 'official_verified' : 'demo'}
         sectionLabel={`Fiche club · ${club.name}`}
-        detail="Données vitrine de démonstration ; les effectifs collectés depuis les sites officiels de clubs suivent le cycle de validation STAGING."
+        detail={
+          club.isPublished
+            ? `Données et visuels publiés depuis /administration (version cache #${snapshot?.cacheVersion ?? 1}).`
+            : 'Données vitrine de démonstration ; les effectifs collectés depuis les sites officiels de clubs suivent le cycle de validation STAGING.'
+        }
         compact
       />
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
@@ -70,7 +115,7 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
           <span>Clubs · Ligue 1 Ivoirienne</span>
         </Link>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {CLUBS.slice(0, 4).map((c) => (
+          {allQuickClubs.map((c) => (
             <Link
               key={c.slug}
               to="/clubs/$clubSlug"
@@ -91,9 +136,22 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
       </div>
 
       {/* REF-01 & REF-06 CLUB HERO WITH FROSTED LIQUID GLASS CARD */}
-      <section id="club-section-overview" className="club-hero-desktop club-tab-target" aria-labelledby="club-title">
+      <section
+        id="club-section-overview"
+        className="club-hero-desktop club-tab-target"
+        aria-labelledby="club-title"
+        style={
+          club.coverUrl
+            ? {
+                backgroundImage: `linear-gradient(120deg, rgba(20,23,21,0.45), rgba(0,58,31,0.35)), url("${club.coverUrl}")`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }
+            : undefined
+        }
+      >
         <div className="club-hero-glass-panel liquid-glass">
-          <ClubCrestBadge club={club} size={74} />
+          <ClubCrestBadge club={club} logoUrl={club.logoUrl} size={74} />
           <div className="club-hero-info">
             <h1 id="club-title">{club.name}</h1>
             <p className="club-hero-sub">
@@ -106,15 +164,21 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
               <span className="club-meta-chip">
                 <Building2 size={13} /> {club.stadium}
               </span>
-              <span className="club-meta-chip">
-                <Calendar size={13} /> Fondé en {club.founded}
-              </span>
-              <span className="club-meta-chip">
-                <UserCheck size={13} /> Entraîneur : {club.coach}
-              </span>
+              {club.founded > 0 && (
+                <span className="club-meta-chip">
+                  <Calendar size={13} /> Fondé en {club.founded}
+                </span>
+              )}
+              {!club.isPublished && (
+                <span className="club-meta-chip">
+                  <UserCheck size={13} /> Entraîneur : {club.coach}
+                </span>
+              )}
             </div>
             <span className="club-position-pill tabular-nums">
-              <Shield size={12} /> {rankLabel} POSITION · {club.points} PTS
+              <Shield size={12} />{' '}
+              {club.rank > 0 ? `${rankLabel} POSITION` : 'CLASSEMENT EN COURS'}
+              {club.hasPublishedStanding || !club.isPublished ? ` · ${club.points} PTS` : ''}
             </span>
           </div>
         </div>
@@ -222,9 +286,9 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
                     playerName={featuredPlayer.name}
                     imageUrl={c.imageUrl}
                     club={club}
-                    shirtNumber={featuredPlayer.shirtNumber}
+                    shirtNumber={featuredPlayer.shirtNumber ?? undefined}
                     stats={featuredPlayer.radar}
-                    attributeItems={adaptDemoPlayer(featuredPlayer).evaluation.attributes}
+                    attributeItems={adaptDemoPlayer(featuredPlayer as PlayerProfile).evaluation.attributes}
                     paletteMode="club"
                   />
                 </Link>
@@ -267,9 +331,9 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
                     className="editorial-mini-card club-distinguished-player"
                   >
                     <div className="squad-mini-avatar" aria-hidden="true">
-                      {getPlayerThumbnailUrl(featuredPlayer.portraitUrl) ? (
+                      {featuredPlayerThumb ? (
                         <img
-                          src={getPlayerThumbnailUrl(featuredPlayer.portraitUrl) ?? ''}
+                          src={featuredPlayerThumb}
                           alt=""
                           width={40}
                           height={40}
@@ -282,7 +346,12 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
                     </div>
                     <div className="club-distinguished-identity">
                       <strong>{featuredPlayer.name}</strong>
-                      <span>{featuredPlayer.positionLabel} · Note {featuredPlayer.rating}</span>
+                      <span>
+                        {featuredPlayer.positionLabel} ·{' '}
+                        {typeof featuredPlayer.rating === 'number' && featuredPlayer.rating > 0
+                          ? `Note ${featuredPlayer.rating}`
+                          : 'Éval. indisponible'}
+                      </span>
                     </div>
                     <ArrowRight size={15} aria-hidden="true" />
                   </Link>
@@ -314,70 +383,108 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
                 <div className="season-stat-box">
                   <label>Buts Marqués</label>
                   <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 6 }}>
-                    <strong>{club.goalsFor}</strong>
-                    <MiniBars color="#00A651" />
+                    <strong>{club.isPublished && !club.hasPublishedStanding ? 'Indisp.' : club.goalsFor}</strong>
+                    {!club.isPublished && <MiniBars color="#00A651" />}
                   </div>
-                  <small>1er du championnat</small>
+                  <small>{club.isPublished ? (club.hasPublishedStanding ? 'Classement validé' : 'Donnée indisponible') : '1er du championnat'}</small>
                 </div>
 
                 <div className="season-stat-box">
                   <label>Buts Encaissés</label>
                   <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 6 }}>
-                    <strong>{club.goalsAgainst}</strong>
-                    <MiniSparkline color="#F57C00" />
+                    <strong>{club.isPublished && !club.hasPublishedStanding ? 'Indisp.' : club.goalsAgainst}</strong>
+                    {!club.isPublished && <MiniSparkline color="#F57C00" />}
                   </div>
-                  <small style={{ color: '#F57C00' }}>2e défense</small>
+                  <small style={{ color: '#F57C00' }}>
+                    {club.isPublished ? (club.hasPublishedStanding ? 'Classement validé' : 'Donnée indisponible') : '2e défense'}
+                  </small>
                 </div>
 
                 <div className="season-stat-box">
                   <label>Clean Sheets</label>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                    <strong>8 / {club.played}</strong>
-                    <MiniRingProgress ratio={8 / Math.max(1, club.played)} />
+                    <strong>{club.isPublished ? 'Indisp.' : `8 / ${club.played}`}</strong>
+                    {!club.isPublished && <MiniRingProgress ratio={8 / Math.max(1, club.played)} />}
                   </div>
+                  {club.isPublished && <small>Donnée indisponible</small>}
                 </div>
 
                 <div className="season-stat-box">
                   <label>Possession moyenne</label>
-                  <strong>54.8%</strong>
+                  <strong>{club.isPublished ? 'Indisp.' : '54.8%'}</strong>
+                  {club.isPublished && <small>Donnée indisponible</small>}
                 </div>
 
                 <div className="season-stat-box">
                   <label>Meilleur Buteur</label>
-                  <strong style={{ fontSize: 13.5 }}>Koffi Yao</strong>
-                  <small>12 buts</small>
+                  {club.isPublished ? (
+                    clubVerifiedScorer ? (
+                      <>
+                        <strong style={{ fontSize: 13.5 }}>{clubVerifiedScorer.name}</strong>
+                        <small>{clubVerifiedScorer.goals} buts ({clubVerifiedScorer.source})</small>
+                      </>
+                    ) : (
+                      <>
+                        <strong style={{ fontSize: 13.5 }}>Indisp.</strong>
+                        <small>Donnée indisponible</small>
+                      </>
+                    )
+                  ) : (
+                    <>
+                      <strong style={{ fontSize: 13.5 }}>Koffi Yao</strong>
+                      <small>12 buts</small>
+                    </>
+                  )}
                 </div>
 
                 <div className="season-stat-box">
                   <label>Meilleur Passeur</label>
-                  <strong style={{ fontSize: 13.5 }}>S. Koné</strong>
-                  <small>7 passes d.</small>
+                  {club.isPublished ? (
+                    clubVerifiedAssister ? (
+                      <>
+                        <strong style={{ fontSize: 13.5 }}>{clubVerifiedAssister.entityName}</strong>
+                        <small>{clubVerifiedAssister.metricValue} passes d.</small>
+                      </>
+                    ) : (
+                      <>
+                        <strong style={{ fontSize: 13.5 }}>Indisp.</strong>
+                        <small>Donnée indisponible</small>
+                      </>
+                    )
+                  ) : (
+                    <>
+                      <strong style={{ fontSize: 13.5 }}>S. Koné</strong>
+                      <small>7 passes d.</small>
+                    </>
+                  )}
                 </div>
               </div>
 
-              <div className="dual-progress-row">
-                <div className="dual-progress-item">
-                  <span>Tirs</span>
-                  <div className="dual-bar">
-                    <i style={{ width: '58%' }} />
-                    <i style={{ width: '42%' }} />
+              {!club.isPublished && (
+                <div className="dual-progress-row">
+                  <div className="dual-progress-item">
+                    <span>Tirs</span>
+                    <div className="dual-bar">
+                      <i style={{ width: '58%' }} />
+                      <i style={{ width: '42%' }} />
+                    </div>
+                  </div>
+                  <div className="dual-progress-item">
+                    <span>Passes réussies</span>
+                    <div className="dual-bar">
+                      <i style={{ width: '46%' }} />
+                      <i style={{ width: '54%' }} />
+                    </div>
+                  </div>
+                  <div className="dual-progress-item">
+                    <span>Duels gagnés</span>
+                    <div className="dual-bar">
+                      <i style={{ width: '38%' }} />
+                      <i style={{ width: '62%' }} />
+                    </div>
                   </div>
                 </div>
-                <div className="dual-progress-item">
-                  <span>Passes réussies</span>
-                  <div className="dual-bar">
-                    <i style={{ width: '46%' }} />
-                    <i style={{ width: '54%' }} />
-                  </div>
-                </div>
-                <div className="dual-progress-item">
-                  <span>Duels gagnés</span>
-                  <div className="dual-bar">
-                    <i style={{ width: '38%' }} />
-                    <i style={{ width: '62%' }} />
-                  </div>
-                </div>
-              </div>
+              )}
             </section>
 
             <section className="section-card">
@@ -478,9 +585,15 @@ export function ClubProfileView({ clubSlug }: { clubSlug: string }) {
                       {m.homeScore !== null ? `${m.homeScore} – ${m.awayScore}` : 'VS'}
                     </span>
                     <strong>{m.awayShort}</strong>
-                    <span className={`form-pill ${m.status === 'finished' || m.status === 'live' ? 'is-v' : 'is-n'}`}>
-                      {m.status === 'finished' || m.status === 'live' ? 'V' : 'N'}
-                    </span>
+                    {club.isPublished ? (
+                      <span className="text-[10px] font-semibold text-[#5C645E]">
+                        {m.status === 'finished' ? 'FIN' : 'PRG'}
+                      </span>
+                    ) : (
+                      <span className={`form-pill ${m.status === 'finished' || m.status === 'live' ? 'is-v' : 'is-n'}`}>
+                        {m.status === 'finished' || m.status === 'live' ? 'V' : 'N'}
+                      </span>
+                    )}
                   </Link>
                 )) : <p className="club-squad-empty">Aucun match dans cette sélection.</p>}
               </div>

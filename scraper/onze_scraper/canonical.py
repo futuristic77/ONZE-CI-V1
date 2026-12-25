@@ -71,6 +71,7 @@ CLUB_ALIASES: dict[str, str] = {
     "stars olympic football club dabobo": "sol-fc",
     "stars olympic football club d abobo": "sol-fc",
     "isca": "isca",
+    "inova sca": "isca",
     "bouake": "bouake-fc",
     "bouake fc": "bouake-fc",
     "bouake football club": "bouake-fc",
@@ -82,6 +83,8 @@ CLUB_ALIASES: dict[str, str] = {
     "es agbolllive": "es-agboville",
     "es bafing": "es-baffing",
     "ofc adiake": "ofc-adiake",
+    "olympique fc dadiake": "ofc-adiake",
+    "olympique fc d adiake": "ofc-adiake",
     "yamoussoukro": "yamoussoukro-fc",
     "yamoussoukro fc": "yamoussoukro-fc",
     # Normalized per Phase 3.13 / 3.14B editorial validation (same club as Yamoussoukro FC).
@@ -90,6 +93,8 @@ CLUB_ALIASES: dict[str, str] = {
     "korhogo": "co-korhogo",
     "korhogo fc": "co-korhogo",
     "co korhogo": "co-korhogo",
+    "co de korhogo": "co-korhogo",
+    "co de korhogo cw": "co-korhogo",
     "lys": "lys-sassandra",
     "lys sassandra": "lys-sassandra",
     "rca": "rca",
@@ -111,6 +116,10 @@ POSITION_NORMALIZATION: dict[str, tuple[str, str]] = {
     "gb": ("GB", "Gardien de but"),
     "defender": ("DEF", "Défenseur"),
     "defenseur": ("DEF", "Défenseur"),
+    "defenseur central": ("DC", "Défenseur central"),
+    "defenseur gauche": ("DG", "Défenseur gauche"),
+    "defenseur droit": ("DD", "Défenseur droit"),
+    "df": ("DEF", "Défenseur"),
     "def": ("DEF", "Défenseur"),
     "dc": ("DC", "Défenseur central"),
     "dg": ("DG", "Défenseur gauche"),
@@ -118,6 +127,10 @@ POSITION_NORMALIZATION: dict[str, tuple[str, str]] = {
     "midfielder": ("MIL", "Milieu de terrain"),
     "milieu": ("MIL", "Milieu de terrain"),
     "milieu de terrain": ("MIL", "Milieu de terrain"),
+    "milieu central": ("MC", "Milieu central"),
+    "milieu defensif": ("MDC", "Milieu défensif"),
+    "milieu offensif": ("MOC", "Milieu offensif"),
+    "mf": ("MIL", "Milieu de terrain"),
     "mc": ("MC", "Milieu central"),
     "mdc": ("MDC", "Milieu défensif"),
     "moc": ("MOC", "Milieu offensif"),
@@ -125,7 +138,10 @@ POSITION_NORMALIZATION: dict[str, tuple[str, str]] = {
     "striker": ("ATT", "Attaquant"),
     "attacker": ("ATT", "Attaquant"),
     "attaquant": ("ATT", "Attaquant"),
+    "ailier": ("ATT", "Ailier"),
+    "fw": ("ATT", "Attaquant"),
     "att": ("ATT", "Attaquant"),
+    "avant centre": ("BU", "Avant-centre"),
     "bu": ("BU", "Avant-centre"),
 }
 
@@ -535,6 +551,66 @@ def split_player_name(full_name: str) -> tuple[str | None, str | None]:
     if len(parts) == 1:
         return None, parts[0]
     return parts[0], " ".join(parts[1:])
+
+
+def normalize_player_name_tokens(full_name: str) -> tuple[str, ...]:
+    """
+    Return sorted unique ASCII tokens for token-order-insensitive comparison
+    (handles 'BAKAYOKO Yaya' vs 'Yaya Bakayoko' and hyphenated/accented names).
+    """
+    norm = strip_accents_and_punct(full_name)
+    if not norm:
+        return ()
+    tokens = [t for t in norm.split(" ") if t]
+    long_tokens = sorted({t for t in tokens if len(t) >= 2})
+    if long_tokens:
+        return tuple(long_tokens)
+    return tuple(sorted(set(tokens)))
+
+
+def player_token_signature(full_name: str) -> str:
+    return " ".join(normalize_player_name_tokens(full_name))
+
+
+def compare_player_names(name_a: str, name_b: str) -> dict[str, Any]:
+    """
+    Compare two player names without assuming 'First Last' vs 'LAST First' ordering.
+    Used ONLY for corroboration/duplicate flagging (NEVER auto-merges).
+    """
+    norm_a = strip_accents_and_punct(name_a)
+    norm_b = strip_accents_and_punct(name_b)
+    if not norm_a or not norm_b:
+        return {"kind": "none", "confidence": 0.0, "exact": False, "token_reordered": False, "subset": False}
+    if norm_a == norm_b:
+        return {"kind": "exact", "confidence": 1.0, "exact": True, "token_reordered": False, "subset": True}
+
+    toks_a = set(normalize_player_name_tokens(name_a))
+    toks_b = set(normalize_player_name_tokens(name_b))
+    if not toks_a or not toks_b:
+        return {"kind": "none", "confidence": 0.0, "exact": False, "token_reordered": False, "subset": False}
+
+    if toks_a == toks_b:
+        return {"kind": "token_reordered", "confidence": 0.96, "exact": False, "token_reordered": True, "subset": True}
+
+    inter = toks_a & toks_b
+    union = toks_a | toks_b
+    jaccard = len(inter) / len(union) if union else 0.0
+    is_subset = len(inter) >= 2 and (toks_a <= toks_b or toks_b <= toks_a)
+    if is_subset:
+        return {
+            "kind": "subset_tokens",
+            "confidence": round(max(0.84, jaccard), 3),
+            "exact": False,
+            "token_reordered": False,
+            "subset": True,
+        }
+    return {
+        "kind": "partial" if jaccard >= 0.5 and len(inter) >= 2 else "none",
+        "confidence": round(jaccard, 3) if len(inter) >= 2 else 0.0,
+        "exact": False,
+        "token_reordered": False,
+        "subset": False,
+    }
 
 
 def parse_optional_int(raw: Any) -> int | None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import ssl
 import urllib.error
 import urllib.parse
@@ -661,6 +662,12 @@ class SupabasePostgRESTStorage:
                         emitted_keys.add(rec.dedupe_key)
                         snap_id = snapshot_id_by_hash.get((bundle.source, rec.raw_snapshot_hash or ""))
                         row = rec.to_row(run_id=run_id, raw_snapshot_id=snap_id)
+                        if table == "ingest_staging_players" and row.get("date_of_birth") is not None:
+                            dob_val = str(row["date_of_birth"]).strip()[:10]
+                            if not re.match(r"^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$", dob_val):
+                                row["date_of_birth"] = None
+                            else:
+                                row["date_of_birth"] = dob_val
                         row["payload_hash"] = self._resolve_effective_payload_hash(
                             row, existing_index.get(rec.dedupe_key)
                         )

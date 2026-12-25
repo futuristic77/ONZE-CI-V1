@@ -8,9 +8,7 @@ import { authenticateSupabaseAdminRequest } from '../lib/server/admin-auth.ts'
 import { resolveActivatedStagingRuntimeEnv } from '../lib/server/admin-governance.ts'
 import {
   bumpCacheTags,
-  loadEditorialOverlay,
   resolveLocalMediaRootDir,
-  saveEditorialOverlay,
 } from '../lib/server/editorial-store.ts'
 import {
   MediaValidationError,
@@ -19,6 +17,12 @@ import {
   validateAndSanitizeMediaUpload,
 } from '../lib/server/media-security.ts'
 import { attachMediaToOverlay } from '../lib/server/publication-engine.ts'
+import {
+  isStagingEditorialMode,
+  loadEditorialOverlayAsync,
+  saveEditorialOverlayAsync,
+  uploadMediaObjectToStagingStorage,
+} from '../lib/server/staging-editorial-adapter.ts'
 
 const VALID_ENTITY_TYPES = new Set(['club', 'player', 'stadium', 'competition', 'editorial'])
 const VALID_ASSET_TYPES = new Set<MediaAssetType>([
@@ -145,12 +149,26 @@ export async function handleAdminMediaPost(
       extension: validated.extension,
     })
 
-    const mediaRoot = resolveLocalMediaRootDir(sourceEnv)
-    const diskPath = resolveSafeLocalMediaPath(mediaRoot, storagePath)
-    fs.mkdirSync(path.dirname(diskPath), { recursive: true })
-    fs.writeFileSync(diskPath, validated.bytes)
+    const overlay = await loadEditorialOverlayAsync(sourceEnv)
+    const bucketName = overlay.settings.defaultBucketName || 'onze-ci-media'
 
-    const overlay = loadEditorialOverlay(sourceEnv)
+    if (isStagingEditorialMode(sourceEnv)) {
+      await uploadMediaObjectToStagingStorage(
+        {
+          bucketName,
+          storagePath,
+          bytes: validated.bytes,
+          mimeType: validated.mimeType,
+        },
+        sourceEnv,
+      )
+    } else {
+      const mediaRoot = resolveLocalMediaRootDir(sourceEnv)
+      const diskPath = resolveSafeLocalMediaPath(mediaRoot, storagePath)
+      fs.mkdirSync(path.dirname(diskPath), { recursive: true })
+      fs.writeFileSync(diskPath, validated.bytes)
+    }
+
     const assetId = `med-${crypto.randomUUID().slice(0, 8)}`
     const asset: AdminMediaAssetItem = {
       id: assetId,
@@ -162,7 +180,7 @@ export async function handleAdminMediaPost(
       mimeType: validated.mimeType,
       sizeBytes: validated.sizeBytes,
       storagePath,
-      bucketName: overlay.settings.defaultBucketName || 'onze-ci-media',
+      bucketName,
       url: `/api/media/${assetId}?v=1`,
       version: 1,
       visibility,
@@ -185,6 +203,11 @@ export async function handleAdminMediaPost(
           club.logoUrl = asset.url
           club.logoVersion = asset.version
         }
+      } else if (asset.assetType === 'club_cover') {
+        const club = overlay.clubs.find((c) => c.canonicalSlug === asset.entityId)
+        if (club) {
+          club.coverUrl = asset.url
+        }
       } else if (asset.assetType === 'player_photo') {
         const player = overlay.players.find((p) => p.id === asset.entityId || p.slug === asset.entityId)
         if (player) {
@@ -196,7 +219,7 @@ export async function handleAdminMediaPost(
       bumpCacheTags(overlay, ['media', 'home', 'clubs', 'players', 'matches'])
     }
 
-    saveEditorialOverlay(overlay, sourceEnv)
+    await saveEditorialOverlayAsync(overlay, { actor: auth.actor, sourceEnv })
 
     return jsonResponse(
       {
@@ -236,7 +259,7 @@ export async function handleAdminMediaDelete(
   if (!assetId) {
     return jsonResponse({ ok: false, error: 'assetId requis.' }, 400)
   }
-  const overlay = loadEditorialOverlay(sourceEnv)
+  const overlay = await loadEditorialOverlayAsync(sourceEnv)
   const asset = overlay.mediaAssets.find((m) => m.id === assetId && !m.archived)
   if (!asset) {
     return jsonResponse({ ok: false, error: 'Média introuvable ou déjà archivé.' }, 404)
@@ -244,6 +267,13 @@ export async function handleAdminMediaDelete(
   asset.archived = true
   asset.visibility = 'draft'
   asset.publicationStatus = 'rejected'
+  for (const club of overlay.clubs) {
+    if (club.logoUrl?.includes(asset.id)) club.logoUrl = null
+    if (club.coverUrl?.includes(asset.id)) club.coverUrl = null
+  }
+  for (const player of overlay.players) {
+    if (player.portraitUrl?.includes(asset.id)) player.portraitUrl = null
+  }
   overlay.auditTrail.unshift({
     id: `aud-med-del-${crypto.randomUUID().slice(0, 8)}`,
     createdAt: new Date().toISOString(),
@@ -257,7 +287,7 @@ export async function handleAdminMediaDelete(
     justification: String(body.reason ?? 'Archivage média confirmé depuis /administration').trim(),
   })
   bumpCacheTags(overlay, ['media', 'home', 'clubs', 'players', 'matches'])
-  saveEditorialOverlay(overlay, sourceEnv)
+  await saveEditorialOverlayAsync(overlay, { actor: auth.actor, sourceEnv })
   return jsonResponse({ ok: true, message: 'Média archivé (historique conservé).', assetId })
 }
 

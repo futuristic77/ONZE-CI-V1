@@ -6,10 +6,14 @@ export type AnomalyCategory =
   | 'probable_alias'
   | 'potential_duplicate'
   | 'divergent_score'
+  | 'divergent_date'
   | 'inconsistent_standing'
   | 'unreliable_match_status'
+  | 'contradictory_player_stat'
   | 'stale_season_data'
   | 'source_inaccessible'
+  | 'html_structure_changed'
+  | 'missing_data'
 
 export type AnomalyProposalStatus = 'pending_review' | 'accepted' | 'rejected' | 'dismissed'
 
@@ -67,6 +71,7 @@ export interface AdminMediaAssetItem {
 
 export interface AdminStandingItem {
   id: string
+  dedupeKey?: string
   season: string
   clubSlug: string
   clubName: string
@@ -77,11 +82,25 @@ export interface AdminStandingItem {
   lost: number
   goalsFor: number
   goalsAgainst: number
+  goalDiff?: number
   points: number
   source: string
   validationStatus: MatchValidationState
   publicationStatus: PublicationWorkflowStatus
+  seasonVerified?: boolean
+  hasDiscrepancy?: boolean
+  discrepancySummary?: string | null
   updatedAt: string
+}
+
+export interface PublishedFreshnessMeta {
+  lastCollectedAt: string | null
+  lastVerifiedAt: string | null
+  publishedAt: string
+  season: string
+  activeSources: string[]
+  liveMatchEnabled: false
+  autoPublishEnabled: false
 }
 
 export interface AdminStatEntryItem {
@@ -97,6 +116,8 @@ export interface AdminStatEntryItem {
   verified: boolean
   source: string
   note: string
+  provenanceLabel?: string | null
+  unavailableReason?: string | null
   publicationStatus: PublicationWorkflowStatus
   updatedAt: string
 }
@@ -292,9 +313,13 @@ export interface AdminPlayerGovernanceItem {
   positionCode?: string | null
   positionLabel: string
   nationality?: string | null
+  dateOfBirth?: string | null
+  age?: number | null
   portraitUrl?: string | null
+  profileUrl?: string | null
   source: string
   sourceUrl: string
+  statsSource?: string | null
   clubOwnershipVerified: boolean
   seasonVerified: boolean
   detectedSeason?: string | null
@@ -308,7 +333,49 @@ export interface AdminPlayerGovernanceItem {
   photoCrop?: MediaCropHint | null
   biography?: string | null
   height?: string | null
+  weight?: string | null
   preferredFoot?: string | null
+  completeness?: {
+    score: number
+    tier: 'complete' | 'partial' | 'minimal'
+    missingFields: string[]
+  }
+  duplicateCandidates?: Array<{
+    playerId: string
+    fullName: string
+    clubSlug: string
+    clubName: string
+    source: string
+    confidence: number
+    matchKind: 'exact' | 'token_reordered' | 'subset_tokens' | 'partial'
+  }>
+  crossSourceCorroboration?: Array<{
+    playerId: string
+    source: string
+    fullName: string
+    clubSlug: string
+    validationStatus: MatchValidationState
+    goals: number | null
+    url: string
+  }>
+  duplicateResolution?: 'homonym_confirmed' | 'transfer_recorded' | 'quarantined_duplicate' | null
+  clubTransferHistory?: Array<{
+    fromClubSlug: string
+    fromClubName: string
+    toClubSlug: string
+    toClubName: string
+    season: string
+    recordedAt: string
+    note: string
+  }>
+  priorDecisions?: Array<{
+    decisionId: string
+    actionType: string
+    decidedBy: string
+    decidedAt: string
+    justification: string
+    summary: string
+  }>
   seasonStats?: {
     appearances?: number | null
     starts?: number | null

@@ -17,7 +17,11 @@ from onze_scraper.canonical import compute_sha256
 from onze_scraper.collectors.afad import AfadCollector
 from onze_scraper.collectors.api_football import ApiFootballControlCollector
 from onze_scraper.collectors.asec import AsecCollector
-from onze_scraper.collectors.club_sites import ClubSiteConfig, ClubSitesCollector
+from onze_scraper.collectors.club_sites import (
+    ClubSiteConfig,
+    ClubSitesCollector,
+    DEFAULT_VERIFIED_CLUB_SITE_CONFIGS,
+)
 from onze_scraper.collectors.gsa import GsaCollector
 from onze_scraper.collectors.tennamic import TennamicCollector
 from onze_scraper.contracts import (
@@ -367,6 +371,7 @@ def build_default_providers(
     include_api_football: bool = False,
     include_asec: bool = False,
     include_extended_afad: bool = False,
+    include_player_profiles: bool = False,
     afad_club_match_urls: list[str] | None = None,
     club_configs: list[ClubSiteConfig] | None = None,
     http_client: PoliteHttpClient | None = None,
@@ -376,13 +381,19 @@ def build_default_providers(
         http_client=client,
         standings_url="https://afad.ci/classement/classement-ligue1/" if include_extended_afad else None,
         club_match_urls=afad_club_match_urls,
+        collect_player_profiles=include_player_profiles,
     )
     providers: list[SportsDataProvider] = [
         TennamicCollector(http_client=client),
         afad_collector,
     ]
     if include_asec:
-        providers.append(AsecCollector(http_client=client))
+        providers.append(
+            AsecCollector(
+                http_client=client,
+                collect_player_profiles=include_player_profiles,
+            )
+        )
     if club_configs:
         providers.append(ClubSitesCollector(club_configs=club_configs, http_client=client))
     if include_api_football:
@@ -395,22 +406,29 @@ def build_operational_free_providers(
     include_asec: bool = True,
     include_extended_afad: bool = True,
     include_gsa: bool = False,
+    include_gsa_squads: bool = False,
+    include_player_profiles: bool = False,
+    include_club_sites: bool = False,
     afad_club_match_urls: list[str] | None = None,
     club_configs: list[ClubSiteConfig] | None = None,
     http_client: PoliteHttpClient | None = None,
 ) -> list[SportsDataProvider]:
-    """Build the 0-FCFA free operational collector suite (10namic + AFAD extended + ASEC + optional GSA). API-Football and SofaScore auto-collect strictly excluded."""
+    """Build the 0-FCFA free operational collector suite (10namic + AFAD extended + ASEC + optional GSA & official club sites). API-Football and SofaScore auto-collect strictly excluded."""
     client = http_client or PoliteHttpClient()
+    effective_club_configs = club_configs
+    if effective_club_configs is None and include_club_sites:
+        effective_club_configs = list(DEFAULT_VERIFIED_CLUB_SITE_CONFIGS)
     providers = build_default_providers(
         include_api_football=False,
         include_asec=include_asec,
         include_extended_afad=include_extended_afad,
+        include_player_profiles=include_player_profiles,
         afad_club_match_urls=afad_club_match_urls,
-        club_configs=club_configs,
+        club_configs=effective_club_configs,
         http_client=client,
     )
     if include_gsa:
-        providers.append(GsaCollector(http_client=client))
+        providers.append(GsaCollector(http_client=client, collect_squads=include_gsa_squads))
     return providers
 
 
@@ -461,6 +479,21 @@ def main(argv: list[str] | None = None) -> int:
         "--include-gsa",
         action="store_true",
         help="Include polite robots.txt-enforced Global Sports Archive public HTML collector (no logo/photo copy)",
+    )
+    parser.add_argument(
+        "--include-gsa-squads",
+        action="store_true",
+        help="Collect public 2026-2027 club squad pages from Global Sports Archive (requires --include-gsa)",
+    )
+    parser.add_argument(
+        "--include-player-profiles",
+        action="store_true",
+        help="Enrich official club squad players (AFAD / ASEC) from public club profile pages",
+    )
+    parser.add_argument(
+        "--include-club-sites",
+        action="store_true",
+        help="Include verified official club sites squad collectors (e.g. Stade d'Abidjan)",
     )
     parser.add_argument(
         "--scheduler-state-file",
@@ -565,12 +598,21 @@ def main(argv: list[str] | None = None) -> int:
     alias_registry = build_runtime_alias_registry(dynamic_rules)
 
     providers = (
-        build_operational_free_providers(include_gsa=args.include_gsa)
+        build_operational_free_providers(
+            include_gsa=args.include_gsa,
+            include_gsa_squads=args.include_gsa_squads,
+            include_player_profiles=args.include_player_profiles,
+            include_club_sites=args.include_club_sites,
+        )
         if args.operational
-        else build_default_providers(include_api_football=args.include_api_football)
+        else build_default_providers(
+            include_api_football=args.include_api_football,
+            include_player_profiles=args.include_player_profiles,
+            club_configs=list(DEFAULT_VERIFIED_CLUB_SITE_CONFIGS) if args.include_club_sites else None,
+        )
     )
     if args.include_gsa and not args.operational:
-        providers.append(GsaCollector())
+        providers.append(GsaCollector(collect_squads=args.include_gsa_squads))
 
     editorial_decisions: Sequence[EditorialDecision] = APPROVED_EDITORIAL_DECISIONS
     if args.write:

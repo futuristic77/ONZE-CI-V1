@@ -5,7 +5,12 @@ import { DataStatusNotice } from '@/components/data-status-notice'
 import { ClubCrestBadge, IvorianFlag, RadarHexChart } from '@/components/onze-visuals'
 import { OnzePlayerCard } from '@/components/player-card'
 import { PlayerPortraitWithRating } from '@/components/player-rating-lockup'
-import { FIXTURES, getClubBySlug } from '@/lib/onze-data'
+import { usePublishedOverlay } from '@/lib/published-context'
+import {
+  adaptPublishedPlayerToPublicRecord,
+  getMergedFixtures,
+  resolveMergedClub,
+} from '@/lib/published-merge'
 import {
   DEFAULT_SEASON,
   getDemoPublicPlayers,
@@ -15,6 +20,7 @@ import {
 type PlayerTab = 'overview' | 'stats' | 'history' | 'matches' | 'cards'
 
 export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
+  const { snapshot } = usePublishedOverlay()
   const [activeTab, setActiveTab] = useState<PlayerTab>('overview')
   const [validatedPlayers, setValidatedPlayers] = useState<PublicPlayerRecord[]>([])
   const [loadingApi, setLoadingApi] = useState(true)
@@ -45,10 +51,47 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
   const demoPlayers = useMemo(() => getDemoPublicPlayers(DEFAULT_SEASON), [])
 
   const player = useMemo(() => {
+    const pubEntry = snapshot?.players.find((p) => p.slug === playerSlug || p.id === playerSlug)
     const fromValidated = validatedPlayers.find((p) => p.slug === playerSlug)
-    if (fromValidated) return fromValidated
-    return demoPlayers.find((p) => p.slug === playerSlug) ?? null
-  }, [validatedPlayers, demoPlayers, playerSlug])
+    const fromDemo = demoPlayers.find((p) => p.slug === playerSlug)
+    const base = fromValidated ?? fromDemo ?? null
+    if (!pubEntry) return base
+    const adapted = adaptPublishedPlayerToPublicRecord(pubEntry, snapshot)
+    if (!base) return adapted
+    return {
+      ...base,
+      name: adapted.name || base.name,
+      clubSlug: adapted.clubSlug || base.clubSlug,
+      clubName: adapted.clubName || base.clubName,
+      clubShortName: adapted.clubShortName || base.clubShortName,
+      clubPrimaryColor: adapted.clubPrimaryColor || base.clubPrimaryColor,
+      clubSecondaryColor: adapted.clubSecondaryColor || base.clubSecondaryColor,
+      positionCode: adapted.positionCode || base.positionCode,
+      positionLabel: adapted.positionLabel || base.positionLabel,
+      shirtNumber: adapted.shirtNumber ?? base.shirtNumber,
+      nationality: adapted.nationality ?? base.nationality,
+      age: adapted.age ?? base.age,
+      height: adapted.height ?? base.height,
+      portraitUrl: adapted.portraitUrl ?? base.portraitUrl,
+      thumbnailUrl: adapted.thumbnailUrl ?? base.thumbnailUrl,
+      career: adapted.career.length > 0 ? adapted.career : base.career,
+      dataOrigin: 'validated_governance' as const,
+      sourceLabel: adapted.sourceLabel,
+      seasonStats: {
+        ...base.seasonStats,
+        appearances: adapted.seasonStats.appearances ?? base.seasonStats.appearances,
+        starts: adapted.seasonStats.starts ?? base.seasonStats.starts,
+        goals: adapted.seasonStats.goals ?? base.seasonStats.goals,
+        assists: adapted.seasonStats.assists ?? base.seasonStats.assists,
+        minutes: adapted.seasonStats.minutes ?? base.seasonStats.minutes,
+        yellowCards: adapted.seasonStats.yellowCards ?? base.seasonStats.yellowCards,
+        redCards: adapted.seasonStats.redCards ?? base.seasonStats.redCards,
+        saves: adapted.seasonStats.saves ?? base.seasonStats.saves,
+        goalsConceded: adapted.seasonStats.goalsConceded ?? base.seasonStats.goalsConceded,
+        cleanSheets: adapted.seasonStats.cleanSheets ?? base.seasonStats.cleanSheets,
+      },
+    }
+  }, [validatedPlayers, demoPlayers, playerSlug, snapshot])
 
   const selectPlayerTab = (tab: PlayerTab) => {
     if (tab === activeTab) {
@@ -97,12 +140,12 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
     )
   }
 
-  const club = getClubBySlug(player.clubSlug)
+  const club = resolveMergedClub(player.clubSlug, snapshot)
   const isGoalkeeper = player.positionGroup === 'Gardiens'
   const s = player.seasonStats
-  const clubFixtures = FIXTURES.filter(
-    (match) => match.homeSlug === player.clubSlug || match.awaySlug === player.clubSlug,
-  ).slice(0, 6)
+  const clubFixtures = getMergedFixtures(snapshot)
+    .filter((match) => match.homeSlug === player.clubSlug || match.awaySlug === player.clubSlug)
+    .slice(0, 6)
 
   const gkSavePct =
     isGoalkeeper && s.saves !== null && s.shotsOnTargetFaced !== null && s.shotsOnTargetFaced > 0
@@ -158,6 +201,8 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
       {/* HERO JOUEUR : Portrait + Note générale intégrée par typographie + Identité */}
       <section className="onze-profile-hero onze-lg-panel" aria-labelledby="player-name-heading">
         <PlayerPortraitWithRating
+          playerId={player.id}
+          playerSlug={player.slug}
           name={player.name}
           firstName={player.firstName}
           lastName={player.lastName}
@@ -184,14 +229,15 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
             >
               <ClubCrestBadge
                 club={{
-                  name: player.clubName,
-                  shortName: player.clubShortName,
-                  primaryColor: player.clubPrimaryColor,
-                  secondaryColor: player.clubSecondaryColor,
+                  slug: player.clubSlug,
+                  name: club.name,
+                  shortName: club.shortName,
+                  primaryColor: club.primaryColor,
+                  secondaryColor: club.secondaryColor,
                 }}
                 size={24}
               />
-              <span>{player.clubName}</span>
+              <span>{club.name}</span>
             </Link>
 
             {player.nationality && (
@@ -461,7 +507,7 @@ export function PlayerProfileView({ playerSlug }: { playerSlug: string }) {
 
           <div className="career-timeline">
             {player.career.map((step, idx) => {
-              const stepClub = getClubBySlug(step.clubSlug)
+              const stepClub = resolveMergedClub(step.clubSlug, snapshot)
               return (
                 <div key={`${step.period}-${step.clubSlug}`} className="career-timeline-item">
                   <span className="career-year tabular-nums">{step.period}</span>

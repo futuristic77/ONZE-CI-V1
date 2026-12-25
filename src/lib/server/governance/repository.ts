@@ -3,6 +3,7 @@ import type {
   AdminMatchItem,
   AdminPlayerGovernanceItem,
   AdminSourceHealthItem,
+  AdminStandingItem,
   AnomalyProposalItem,
   CadencePolicySummary,
   CanonicalClubItem,
@@ -35,6 +36,7 @@ export interface GovernanceStore {
   anomalies: AnomalyProposalItem[]
   matches: AdminMatchItem[]
   players: AdminPlayerGovernanceItem[]
+  standings?: AdminStandingItem[]
   sources: AdminSourceHealthItem[]
   recentRuns?: IngestRunSummaryItem[]
   auditLogs: AdminAuditEntry[]
@@ -98,7 +100,7 @@ export interface AliasHistoryWrite {
 export interface EditorialDecisionWrite {
   decisionId: string
   season: string
-  entityType: 'match' | 'standing'
+  entityType: 'match' | 'standing' | 'player' | 'club'
   dedupeKey: string
   targetSources: string[]
   actionType: MatchArbitrationAction
@@ -152,6 +154,12 @@ export interface GovernanceRepository {
 
   recordMatchArbitration(
     match: AdminMatchItem,
+    decision: EditorialDecisionWrite,
+    actor: AdminActor,
+    audit: AuditWriteEntry,
+  ): Promise<void>
+
+  recordEditorialDecision?(
     decision: EditorialDecisionWrite,
     actor: AdminActor,
     audit: AuditWriteEntry,

@@ -17,6 +17,7 @@ from onze_scraper.canonical import (
     CANONICAL_CLUBS,
     DynamicAliasRegistry,
     compute_sha256,
+    player_token_signature,
     slugify,
     strip_accents_and_punct,
 )
@@ -41,6 +42,13 @@ ANOMALY_TYPES: tuple[str, ...] = (
     "unreliable_match_status",
     "stale_season_data",
     "source_inaccessible",
+)
+
+EXTENDED_ANOMALY_TYPES: tuple[str, ...] = ANOMALY_TYPES + (
+    "divergent_date",
+    "contradictory_player_stat",
+    "html_structure_changed",
+    "missing_data",
 )
 
 _TOKEN_STOPWORDS = frozenset({"fc", "as", "es", "sc", "ofc", "us", "co", "club", "football", "de", "d", "du"})
@@ -286,6 +294,43 @@ def _classify_error_anomaly(err: ErrorLogRecord, requested_season: str) -> Anoma
             suggested_action={"action": "reject_non_owned_player", "quarantine": True},
         )
 
+    if (
+        et.endswith("StructureChanged")
+        or et.endswith("TableMissing")
+        or et.endswith("SectionMissing")
+        or et.endswith("MarkupMissing")
+        or et.endswith("CardsMissing")
+        or et in {"EventBlocksMissing", "SquadNotFound"}
+    ):
+        return AnomalyProposal(
+            proposal_id=_make_proposal_id("html_structure_changed", requested_season, err.source, f"{et}:{err.url or ''}"),
+            season=requested_season,
+            entity_type="source",
+            anomaly_type="html_structure_changed",
+            dedupe_key=dedupe_key or f"structure:{err.source}:{err.url or ''}",
+            source=err.source,
+            title=f"Structure HTML modifiée : {err.source} ({et})",
+            description=err.error_message,
+            confidence=0.94,
+            evidence=[{"kind": "html_structure", "error_type": et, "stage": err.stage, "url": err.url, "context": ctx}],
+            suggested_action={"action": "inspect_collector_selectors", "requires_human_review": True},
+        )
+
+    if et in {"MatchdayMissing", "MissingRequiredData", "StandingMissingData"}:
+        return AnomalyProposal(
+            proposal_id=_make_proposal_id("missing_data", requested_season, err.source, f"{et}:{dedupe_key or err.url or err.error_message}"),
+            season=requested_season,
+            entity_type="source",
+            anomaly_type="missing_data",
+            dedupe_key=dedupe_key or f"missing:{err.source}:{err.url or ''}",
+            source=err.source,
+            title=f"Donnée manquante : {err.source} ({et})",
+            description=err.error_message,
+            confidence=0.88,
+            evidence=[{"kind": "missing_data", "error_type": et, "stage": err.stage, "url": err.url, "context": ctx}],
+            suggested_action={"action": "verify_source_completeness"},
+        )
+
     return None
 
 
@@ -454,7 +499,8 @@ def detect_anomalies(
                         suggested_action={"action": "verify_player_identity_and_club"},
                     )
                 )
-            players_by_club_norm[(p.club_slug, strip_accents_and_punct(p.full_name))].append(p)
+            sig = player_token_signature(p.full_name) or strip_accents_and_punct(p.full_name)
+            players_by_club_norm[(p.club_slug, sig)].append(p)
 
         for (club_slug, norm_name), dupes in players_by_club_norm.items():
             if len(dupes) > 1:
@@ -467,9 +513,9 @@ def detect_anomalies(
                         dedupe_key=dupes[0].dedupe_key,
                         source=bundle.source,
                         title=f"Doublon joueur potentiel : {dupes[0].full_name} ({club_slug})",
-                        description=f"{len(dupes)} entrées normalisées identiques détectées pour « {dupes[0].full_name} ».",
+                        description=f"{len(dupes)} entrées normalisées (ordre prénom/nom inclus) détectées pour « {dupes[0].full_name} ».",
                         confidence=0.89,
-                        evidence=[{"kind": "player_duplicates", "count": len(dupes), "urls": [d.url for d in dupes]}],
+                        evidence=[{"kind": "player_duplicates", "count": len(dupes), "names": [d.full_name for d in dupes], "urls": [d.url for d in dupes]}],
                         suggested_action={"action": "deduplicate_player_manually", "never_auto_merge": True},
                     )
                 )
@@ -514,15 +560,15 @@ def detect_anomalies(
                     )
                 )
 
-    # 5b. Cross-club same-name player conflict check across bundles (never auto-merged)
+    # 5b. Cross-club same-name / swapped-token player conflict check across bundles (never auto-merged)
     cross_club_players: dict[tuple[str, str], list[PlayerRecord]] = defaultdict(list)
     for bundle in bundles:
         for p in bundle.players:
             if p.validation_status == ValidationStatus.REJECTED:
                 continue
-            norm_p = strip_accents_and_punct(p.full_name)
-            if norm_p and (len(norm_p.split()) >= 2 or len(norm_p) >= 5):
-                cross_club_players[(p.season, norm_p)].append(p)
+            sig_p = player_token_signature(p.full_name)
+            if sig_p and (len(sig_p.split()) >= 2 or len(sig_p) >= 5):
+                cross_club_players[(p.season, sig_p)].append(p)
     for (p_season, norm_p), p_group in cross_club_players.items():
         clubs_involved = sorted({p.club_slug for p in p_group if p.club_slug})
         if len(clubs_involved) > 1:
@@ -553,7 +599,7 @@ def detect_anomalies(
                 )
             )
 
-    # 6. Cross-source score discrepancies from reconciliation report
+    # 6. Cross-source score, date & player stat discrepancies from reconciliation report
     if report is not None:
         for diff in report.discrepancies:
             if diff.entity_type == "match" and diff.field_name in {"home_score", "away_score", "status"}:
@@ -584,6 +630,66 @@ def detect_anomalies(
                             }
                         ],
                         suggested_action={"action": "open_match_arbitration", "requires_human_arbitration": True},
+                    )
+                )
+            elif diff.entity_type == "match" and diff.field_name == "kickoff_date":
+                _add(
+                    AnomalyProposal(
+                        proposal_id=_make_proposal_id("divergent_date", diff.season, f"{diff.primary_source}|{diff.secondary_source}", f"{diff.dedupe_key}:{diff.field_name}"),
+                        season=diff.season,
+                        entity_type="match",
+                        anomaly_type="divergent_date",
+                        dedupe_key=diff.dedupe_key,
+                        source=f"{diff.primary_source} vs {diff.secondary_source}",
+                        title=f"Date divergente : {diff.dedupe_key}",
+                        description=(
+                            f"{diff.primary_source} indique {diff.primary_value} "
+                            f"tandis que {diff.secondary_source} indique {diff.secondary_value}. "
+                            "Arbitrage humain requis."
+                        ),
+                        confidence=0.95,
+                        evidence=[
+                            {
+                                "kind": "cross_source_discrepancy",
+                                "field_name": diff.field_name,
+                                "primary_source": diff.primary_source,
+                                "primary_value": diff.primary_value,
+                                "secondary_source": diff.secondary_source,
+                                "secondary_value": diff.secondary_value,
+                                "discrepancy_key": diff.deduplication_key(),
+                            }
+                        ],
+                        suggested_action={"action": "open_match_arbitration", "requires_human_arbitration": True},
+                    )
+                )
+            elif diff.entity_type == "player" and diff.field_name in {"stats_goals", "stats_assists"}:
+                _add(
+                    AnomalyProposal(
+                        proposal_id=_make_proposal_id("contradictory_player_stat", diff.season, f"{diff.primary_source}|{diff.secondary_source}", f"{diff.dedupe_key}:{diff.field_name}"),
+                        season=diff.season,
+                        entity_type="player",
+                        anomaly_type="contradictory_player_stat",
+                        dedupe_key=diff.dedupe_key,
+                        source=f"{diff.primary_source} vs {diff.secondary_source}",
+                        title=f"Statistique joueur contradictoire : {diff.dedupe_key} ({diff.field_name})",
+                        description=(
+                            f"{diff.primary_source} indique {diff.field_name}={diff.primary_value} "
+                            f"tandis que {diff.secondary_source} indique {diff.secondary_value}. "
+                            "Vérification humaine requise."
+                        ),
+                        confidence=0.92,
+                        evidence=[
+                            {
+                                "kind": "cross_source_discrepancy",
+                                "field_name": diff.field_name,
+                                "primary_source": diff.primary_source,
+                                "primary_value": diff.primary_value,
+                                "secondary_source": diff.secondary_source,
+                                "secondary_value": diff.secondary_value,
+                                "discrepancy_key": diff.deduplication_key(),
+                            }
+                        ],
+                        suggested_action={"action": "verify_player_stats", "requires_human_arbitration": True},
                     )
                 )
 

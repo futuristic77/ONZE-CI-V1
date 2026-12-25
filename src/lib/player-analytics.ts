@@ -442,9 +442,9 @@ export function adaptValidatedGovernancePlayer(item: AdminPlayerGovernanceItem):
     clubPrimaryColor: club.primaryColor,
     clubSecondaryColor: club.secondaryColor,
     nationality: item.nationality ?? null,
-    age: null,
-    height: null,
-    foot: null,
+    age: typeof item.age === 'number' ? item.age : null,
+    height: item.height ?? null,
+    foot: item.preferredFoot ?? null,
     international: null,
     portraitUrl: item.portraitUrl ?? null,
     thumbnailUrl: getPlayerThumbnailUrl(item.portraitUrl ?? null),
@@ -472,6 +472,13 @@ export function adaptValidatedGovernancePlayer(item: AdminPlayerGovernanceItem):
     strengths: [],
     improvements: [],
     career: [
+      ...(item.clubTransferHistory ?? []).map((tr) => ({
+        period: tr.season,
+        club: `${tr.fromClubName} → ${tr.toClubName}`,
+        clubSlug: tr.toClubSlug,
+        summary: tr.note || 'Mouvement de club validé éditorialement',
+        highlight: false,
+      })),
       {
         period: item.season,
         club: item.clubName,

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import json
 from typing import Any, Iterable, Sequence
 
-from onze_scraper.canonical import strip_accents_and_punct
+from onze_scraper.canonical import player_token_signature, strip_accents_and_punct
 from onze_scraper.contracts import (
     ClubRecord,
     CollectionBundle,
@@ -165,6 +165,14 @@ def _extract_comparable_field(obj: object, field_name: str) -> Any:
         raw_dt = getattr(obj, "kickoff_at", None)
         if isinstance(raw_dt, str) and len(raw_dt) >= 10 and raw_dt[4:5] == "-" and raw_dt[7:8] == "-":
             return raw_dt[:10]
+        return None
+    if field_name in {"stats_goals", "stats_assists"}:
+        stats = getattr(obj, "stats_json", None)
+        if isinstance(stats, dict):
+            stat_key = "goals" if field_name == "stats_goals" else "assists"
+            val = stats.get(stat_key)
+            if isinstance(val, int) and not isinstance(val, bool):
+                return val
         return None
     return getattr(obj, field_name, None)
 
@@ -435,18 +443,18 @@ def reconcile_bundles(
     _reconcile_entity_group(
         all_players,
         "player",
-        ("club_slug", "shirt_number", "position_code"),
+        ("club_slug", "shirt_number", "position_code", "stats_goals", "stats_assists"),
         is_rejected_fn=lambda p: (not p.club_ownership_verified) or p.validation_status == ValidationStatus.REJECTED,
     )
-    # Detect cross-club same-name player collisions without ever auto-merging or mutating club_slug
-    players_by_season_name: dict[tuple[str, str], list[PlayerRecord]] = defaultdict(list)
+    # Detect cross-club same-name / swapped-token player collisions without ever auto-merging or mutating club_slug
+    players_by_season_sig: dict[tuple[str, str], list[PlayerRecord]] = defaultdict(list)
     for p in all_players:
         if p.validation_status == ValidationStatus.REJECTED:
             continue
-        norm_player_name = strip_accents_and_punct(p.full_name)
-        if norm_player_name and (len(norm_player_name.split()) >= 2 or len(norm_player_name) >= 5):
-            players_by_season_name[(p.season, norm_player_name)].append(p)
-    for (p_season, norm_player_name), name_group in players_by_season_name.items():
+        sig = player_token_signature(p.full_name)
+        if sig and (len(sig.split()) >= 2 or len(sig) >= 5):
+            players_by_season_sig[(p.season, sig)].append(p)
+    for (p_season, sig), name_group in players_by_season_sig.items():
         distinct_clubs = sorted({p.club_slug for p in name_group if p.club_slug})
         if len(distinct_clubs) > 1:
             for p in name_group:
@@ -467,7 +475,7 @@ def reconcile_bundles(
                             ),
                             context={
                                 "dedupe_key": p.dedupe_key,
-                                "normalized_name": norm_player_name,
+                                "normalized_name": sig,
                                 "clubs": distinct_clubs,
                             },
                         )

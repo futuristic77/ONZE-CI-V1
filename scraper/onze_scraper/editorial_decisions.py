@@ -15,6 +15,7 @@ from onze_scraper.contracts import (
     DiscrepancyRecord,
     ErrorLogRecord,
     MatchRecord,
+    PlayerRecord,
     StandingRecord,
     ValidationStatus,
 )
@@ -536,7 +537,7 @@ def recompute_match_payload_hash(rec: MatchRecord) -> str:
     return compute_payload_hash(payload)
 
 
-def _matches_decision(rec: StandingRecord | MatchRecord, dec: EditorialDecision) -> bool:
+def _matches_decision(rec: StandingRecord | MatchRecord | PlayerRecord, dec: EditorialDecision) -> bool:
     if rec.season != dec.season:
         return False
     allowed_keys = {dec.dedupe_key, *dec.legacy_dedupe_keys}
@@ -659,6 +660,68 @@ def apply_editorial_decisions(
                         stage="reconcile",
                         error_type="EditorialArbitrationApplied",
                         error_message=f"[{dec.decision_id}] {m.dedupe_key}: {dec.reason}",
+                        context=audit_ctx,
+                    )
+                )
+                break
+
+        for p in bundle.players:
+            for dec in decisions:
+                if dec.entity_type != "player" or not _matches_decision(p, dec):
+                    continue
+                initial_snapshot = {
+                    "full_name": p.full_name,
+                    "club_slug": p.club_slug,
+                    "shirt_number": p.shirt_number,
+                    "position_code": p.position_code,
+                    "club_ownership_verified": p.club_ownership_verified,
+                    "season_verified": p.season_verified,
+                    "validation_status": p.validation_status.value,
+                }
+                for field_name, val in dec.retained_values.items():
+                    if field_name == "season_stats" and isinstance(val, dict):
+                        p.stats_json.update({k: v for k, v in val.items() if v is not None})
+                    elif hasattr(p, field_name):
+                        setattr(p, field_name, val)
+                if dec.retained_values.get("season_verified") is True:
+                    p.season_status = "verified"
+                if dec.set_validated and p.club_ownership_verified and p.season_verified:
+                    p.validation_status = ValidationStatus.VALIDATED
+                    p.quarantine_reason = None
+                p.governance_origin = "editorial_arbitrated"
+                p.editorial_decision_id = dec.decision_id
+                p.payload_hash = compute_payload_hash(
+                    {
+                        "club_slug": p.club_slug,
+                        "full_name": p.full_name,
+                        "shirt_number": p.shirt_number,
+                        "position_code": p.position_code,
+                        "nationality": p.nationality,
+                        "stats": p.stats_json,
+                    }
+                )
+                audit_ctx = {
+                    "editorial": True,
+                    "decision_id": dec.decision_id,
+                    "entity_type": "player",
+                    "dedupe_key": p.dedupe_key,
+                    "initial_values": initial_snapshot,
+                    "retained_values": dict(dec.retained_values),
+                    "approved_by": dec.approved_by,
+                    "approved_at": dec.approved_at,
+                    "dossier": dec.dossier_ref,
+                    "reason": dec.reason,
+                    "evidence_urls": list(dec.evidence_urls),
+                    "raw_snapshot_hash": p.raw_snapshot_hash,
+                }
+                applied.append(audit_ctx)
+                bundle.errors.append(
+                    ErrorLogRecord(
+                        source=p.source,
+                        url=p.url,
+                        stage="reconcile",
+                        error_type="EditorialArbitrationApplied",
+                        error_message=f"[{dec.decision_id}] {p.dedupe_key}: {dec.reason}",
                         context=audit_ctx,
                     )
                 )
@@ -858,7 +921,7 @@ def load_active_editorial_decisions_from_postgrest(
         decision_id = str(row.get("decision_id") or "").strip()
         dedupe_key = str(row.get("dedupe_key") or "").strip()
         entity_type = str(row.get("entity_type") or "match").strip()
-        if not decision_id or not dedupe_key or entity_type not in {"match", "standing"}:
+        if not decision_id or not dedupe_key or entity_type not in {"match", "standing", "player"}:
             continue
         raw_sources = row.get("target_sources") or []
         target_sources = tuple(str(s) for s in raw_sources if s) if isinstance(raw_sources, list) else ()

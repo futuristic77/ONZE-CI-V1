@@ -144,9 +144,58 @@ class ClubSitesCollector(BaseCollector):
         )
 
         players: list[PlayerRecord] = []
-        # Support semantic `.squad-player` cards OR standard `table.squad-table tr`
-        player_cards = doc.find_all(class_="squad-player")
-        if player_cards:
+        # 1. Stade d'Abidjan official markup (`#goalkeepers`, `#defenders`, `#midfielders`, `#forwards`, `.player` with `.bib`, `.firstname`, `.lastname`, `.role`, excluding `#staffs` and `.uk-hidden@s` mobile duplicates)
+        stade_section_ids = ("goalkeepers", "defenders", "midfielders", "forwards")
+        stade_sections = [doc.find(attrs={"id": sec_id}) for sec_id in stade_section_ids]
+        stade_sections = [sec for sec in stade_sections if sec is not None]
+        if stade_sections:
+            seen_stade_keys: set[str] = set()
+            for sec in stade_sections:
+                containers = [
+                    tp
+                    for tp in sec.find_all("div", class_="teamplayers")
+                    if "uk-hidden" not in (tp.get("class") or "")
+                ]
+                search_roots = containers if containers else [sec]
+                for root in search_roots:
+                    for card in root.find_all("div", class_="player"):
+                        first_el = card.find(class_="firstname")
+                        last_el = card.find(class_="lastname")
+                        first_txt = (first_el.get_text() if first_el else "").strip()
+                        last_txt = (last_el.get_text() if last_el else "").strip()
+                        full_name = f"{first_txt} {last_txt}".strip()
+                        if not full_name:
+                            continue
+                        dedupe_token = f"{full_name.lower()}"
+                        if dedupe_token in seen_stade_keys:
+                            continue
+                        seen_stade_keys.add(dedupe_token)
+                        bib_el = card.find(class_="bib")
+                        role_el = card.find(class_="role")
+                        raw_pos = role_el.get_text().strip() if role_el else None
+                        shirt_no = parse_optional_int(bib_el.get_text() if bib_el else None)
+                        img_el = card.find("img", class_="photo")
+                        portrait_url = (
+                            (img_el.get("data-src") or img_el.get("src")) if img_el else None
+                        )
+                        players.append(
+                            self._build_player(
+                                source=f"club_site:{club_slug}",
+                                url=url,
+                                season=season,
+                                club_slug=club_slug,
+                                club_name=club_name,
+                                full_name=full_name,
+                                shirt_number=shirt_no,
+                                raw_position=raw_pos,
+                                nationality=None,
+                                portrait_url=portrait_url,
+                                snapshot_hash=snapshot_hash,
+                            )
+                        )
+        # 2. Semantic `.squad-player` cards OR standard `table.squad-table tr`
+        elif doc.find_all(class_="squad-player"):
+            player_cards = doc.find_all(class_="squad-player")
             for card in player_cards:
                 name_el = card.find(class_="player-name") or card.find("h3") or card.find("a")
                 full_name = name_el.get_text() if name_el else ""
@@ -257,3 +306,13 @@ class ClubSitesCollector(BaseCollector):
             validation_status=ValidationStatus.PENDING,
             raw_snapshot_hash=snapshot_hash,
         )
+
+
+DEFAULT_VERIFIED_CLUB_SITE_CONFIGS: tuple[ClubSiteConfig, ...] = (
+    ClubSiteConfig(
+        club_slug="stade-abidjan",
+        club_name="Stade d’Abidjan",
+        squad_url="https://stadedabidjan.ci/equipes/equipe-senior",
+        profile_url="https://stadedabidjan.ci/",
+    ),
+)

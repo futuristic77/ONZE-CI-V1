@@ -1,13 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { loadEditorialOverlay } from '../lib/server/editorial-store.ts'
-import { buildPublishedPublicSnapshot } from '../lib/server/publication-engine.ts'
+import { resolveActivatedStagingRuntimeEnv } from '../lib/server/admin-governance.ts'
+import { loadPublishedPublicSnapshotAsync } from '../lib/server/staging-editorial-adapter.ts'
 
 export async function handlePublishedContentGet(
   request: Request,
   sourceEnv: NodeJS.ProcessEnv = process.env,
 ): Promise<Response> {
-  const overlay = loadEditorialOverlay(sourceEnv)
-  const snapshot = buildPublishedPublicSnapshot(overlay)
+  const snapshot = await loadPublishedPublicSnapshotAsync(sourceEnv)
   const etag = `"onze-pub-v${snapshot.cacheVersion}"`
   const ifNoneMatch = request.headers.get('if-none-match')
   if (ifNoneMatch && ifNoneMatch === etag) {
@@ -34,7 +33,7 @@ export async function handlePublishedContentGet(
 export const Route = createFileRoute('/api/published-content')({
   server: {
     handlers: {
-      GET: ({ request }) => handlePublishedContentGet(request),
+      GET: ({ request }) => handlePublishedContentGet(request, resolveActivatedStagingRuntimeEnv()),
     },
   },
 })
